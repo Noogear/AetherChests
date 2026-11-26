@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE / Agent / OS
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.workbuddy/
+.DS_Store
+Thumbs.db
+
+# Logs & temp
+*.log
+hs_err_pid*.log

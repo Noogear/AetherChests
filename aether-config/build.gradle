@@ -1,0 +1,40 @@
+plugins {
+    id 'java-library'
+}
+
+group = rootProject.group
+version = rootProject.version
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly 'org.yaml:snakeyaml:2.2'
+    compileOnly 'org.jetbrains:annotations:23.0.0'
+
+    testImplementation 'org.yaml:snakeyaml:2.2'
+    testImplementation 'org.jetbrains:annotations:23.0.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+tasks.named('compileJava') {
+    options.encoding = 'UTF-8'
+    options.release.set(21)
+}
+
+tasks.named('compileTestJava') {
+    options.encoding = 'UTF-8'
+    options.release.set(21)
+}

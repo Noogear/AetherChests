@@ -1,0 +1,36 @@
+############################################################
+#                    自动售卖箱定义                          #
+############################################################
+
+chests:
+  sell_chest:
+    type: CHEST
+    carrier:
+      item:
+        material: CHEST
+        name: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient> <gray>(放置激活)'
+        lore:
+          - '<gray>自动通过售卖接口出售箱内物品'
+      block:
+        # 也可使用 BARREL 制作自动售卖木桶
+        material: CHEST
+    storage:
+      rows: 6
+      pages: 1
+    sell:
+      enabled: true
+      multiplier: 1.0
+      deposit-method: 'DEFAULT'
+    interaction:
+      auto-collect: false
+      has-signal: true
+      allow-input: true
+      allow-output: true
+    visuals:
+      title: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient>'
+      particles:
+        idle:
+          - type: WITCH
+            count: 2
+            offset: 0.4
+        open: []

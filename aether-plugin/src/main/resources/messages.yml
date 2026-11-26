@@ -1,0 +1,35 @@
+prefix: '<dark_gray>[<gradient:#38bdf8:#818cf8><bold>AetherChests</bold></gradient><dark_gray>] '
+
+no-permission: '<prefix><red>你没有权限执行此操作。'
+player-only: '<prefix><red>该命令仅限玩家在游戏内执行。'
+invalid-player: '<prefix><red>找不到在线玩家: <white>{player}'
+invalid-chest: '<prefix><red>未找到名为 <white>{chest}</white> 的箱子配置。'
+invalid-amount: '<prefix><red>请输入大于 0 的有效数量。'
+
+chest-placed: '<prefix><green>已成功放置 <white>{name}</white>。'
+chest-broken: '<prefix><yellow>已拆除 <white>{name}</white>。'
+chest-give-sender: '<prefix><green>已给予 <white>{player}</white> x<yellow>{amount}</yellow> <white>{name}</white>。'
+chest-give-receiver: '<prefix><green>你收到了 x<yellow>{amount}</yellow> <white>{name}</white>。'
+
+reload-success: '<prefix><green>配置文件与消息已成功重载。'
+save-started: '<prefix><gray>正在将所有待保存箱子数据异步写入数据库...'
+save-finished: '<prefix><green>保存完成，本次共提交 <yellow>{count}</yellow> 个变更箱子。'
+
+list-header: '<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>已加载箱子模板 ({count})</bold></gradient> <dark_gray>──────'
+list-entry: '<gray>- <aqua>{id}</aqua> <dark_gray>(<white>{type}</white>) <gray>→ {display}'
+
+info-header: '<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>箱子模板详情: {id}</bold></gradient> <dark_gray>──────'
+info-line: '<gray>{key}: <white>{value}'
+info-footer: '<dark_gray>──────────────────────────────────'
+
+double-chest-blocked: '<prefix><red>特殊箱子不允许与相邻箱子合并为大箱子。'
+storage-wrong-item: '<prefix><red>该存储单元已绑定物品: <white>{item}</white>，无法存入其他物品！'
+storage-full: '<prefix><red>该存储单元已达到最大存储上限！'
+linked-chest-unbound: '<prefix><red>该链接箱尚未绑定父箱！请手持并左键点击目标箱子进行绑定。'
+linked-chest-bound: '<prefix><green>已将链接箱绑定至 <white>{parent}</white> <gray>({world}: {x}, {y}, {z})</gray>。'
+linked-chest-parent-missing: '<prefix><red>目标父箱不存在或已被破坏，无法链接或放置！'
+linked-chest-invalidated: '<prefix><red>该链接箱所关联的父箱已被破坏，链接已失效。'
+
+sell-notify-header: '<dark_gray>────── <gradient:#ec4899:#f472b6><bold>自动售卖箱收益汇总</bold></gradient> <dark_gray>──────'
+sell-notify-line: '<gray>- <white>{item}</white> <gray>x<yellow>{amount}</yellow> → <green>+{price}</green>'
+sell-notify-footer: '<dark_gray>└─ <gray>本周期总收益: <gold><bold>+{total}</bold></gold>'

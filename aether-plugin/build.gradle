@@ -1,0 +1,59 @@
+import org.gradle.api.attributes.java.TargetJvmVersion
+
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow'
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
+base {
+    archivesName.set('AetherChests')
+}
+
+configurations.named('runtimeClasspath') {
+    attributes {
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+    }
+}
+
+dependencies {
+    implementation project(':aether-config')
+    implementation project(':aether-core')
+    runtimeOnly project(':NMS:v1_21_4')
+    runtimeOnly project(':NMS:v1_21_6')
+    runtimeOnly project(':NMS:v1_21_9')
+    runtimeOnly project(':NMS:v26_1')
+    runtimeOnly project(':NMS:v26_3')
+}
+
+tasks.named('processResources') {
+    filteringCharset = 'UTF-8'
+    def props = [version: project.version.toString()]
+    inputs.properties(props)
+    filesMatching('paper-plugin.yml') {
+        expand(props)
+    }
+}
+
+tasks.named('jar') {
+    archiveBaseName.set('AetherChests')
+    archiveClassifier.set('plain')
+}
+
+tasks.named('shadowJar') {
+    archiveBaseName.set('AetherChests')
+    archiveClassifier.set('')
+    relocate('com.zaxxer.hikari', 'com.aetherchests.libs.hikari')
+    manifest {
+        attributes('Paperweight-Mappings-Namespace': 'mojang')
+    }
+}
+
+tasks.named('assemble') {
+    dependsOn(tasks.named('shadowJar'))
+}

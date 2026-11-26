@@ -1,0 +1,52 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
+dependencies {
+    api project(':aether-config')
+    compileOnly 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
+    compileOnly('net.momirealms:craft-engine-core:26.10') {
+        transitive = false
+    }
+    compileOnly('net.momirealms:craft-engine-bukkit:26.10') {
+        transitive = false
+    }
+    compileOnly('dev.rosewood:rosestacker:1.5.42') {
+        transitive = false
+    }
+    implementation('com.zaxxer:HikariCP:6.2.1') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+
+    testImplementation 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets {
+    test {
+        resources {
+            srcDir(rootProject.file('aether-plugin/src/main/resources'))
+        }
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+tasks.named('compileJava') {
+    options.encoding = 'UTF-8'
+    options.release.set(21)
+}
+
+tasks.named('compileTestJava') {
+    options.encoding = 'UTF-8'
+    options.release.set(21)
+}

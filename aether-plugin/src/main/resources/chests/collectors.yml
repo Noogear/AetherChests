@@ -1,0 +1,46 @@
+############################################################
+#                    自动收集箱定义                          #
+############################################################
+
+chests:
+  chunk_collector:
+    type: CHEST
+    carrier:
+      item:
+        material: CHEST
+        name: '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient> <gray>(放置激活)'
+        lore:
+          - '<gray>自动吸取当前区块内的掉落物'
+      block:
+        # 原生支持 CHEST / TRAPPED_CHEST / BARREL
+        material: CHEST
+    storage:
+      rows: 6
+      pages: 1
+    suction:
+      enabled: true
+      # chunk 为 true 时 X/Z 锁定当前区块，range.y 控制垂直吸取高度
+      chunk: true
+      range:
+        x: 5
+        y: 64
+        z: 5
+      whitelist: []
+      blacklist:
+        - BEDROCK
+    interaction:
+      auto-collect: false
+      has-signal: true
+      allow-input: true
+      allow-output: true
+    visuals:
+      title: '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient>'
+      particles:
+        idle:
+          - type: FLAME
+            count: 1
+            offset: 0.35
+          - type: SMOKE
+            count: 1
+            offset: 0.35
+        open: []

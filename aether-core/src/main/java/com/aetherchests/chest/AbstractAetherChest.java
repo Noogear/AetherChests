@@ -1,0 +1,498 @@
+package com.aetherchests.chest;
+
+import com.aetherchests.AetherChestsPlugin;
+import com.aetherchests.api.chest.AetherChest;
+import com.aetherchests.api.chest.ChestType;
+import com.aetherchests.api.model.ChestProfile;
+import com.aetherchests.platform.AetherInventoryHolder;
+import com.aetherchests.platform.BlockEntityHandle;
+import com.aetherchests.platform.PageContainer;
+import com.aetherchests.platform.SuctionBounds;
+import com.aetherchests.storage.ChestSnapshot;
+import com.aetherchests.util.BlockPosKey;
+import com.aetherchests.util.ChunkKey;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.GameEvent;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.inventory.Inventory;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+
+/**
+ * Shared base implementation for custom chests with dirty tracking and Folia region tick lifecycle.
+ */
+public abstract class AbstractAetherChest implements AetherChest {
+
+    private static final long TICK_PHASE_MODULUS = 240L;
+    private static final long MAX_SUCTION_BACKOFF_CAP_TICKS = 40L;
+    private static final int BACKOFF_TIER_1_MISSES = 6;
+    private static final int BACKOFF_TIER_2_MISSES = 12;
+
+    protected final AetherChestsPlugin plugin;
+    protected volatile UUID placer;
+    protected final BlockPosKey position;
+    protected volatile ChestProfile profile;
+
+    protected final AtomicBoolean dirty = new AtomicBoolean(false);
+    protected final AtomicBoolean removed = new AtomicBoolean(false);
+    private final AtomicBoolean autoSellInProgress = new AtomicBoolean(false);
+
+    private final Set<UUID> activeViewers = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> switchingViewers = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean carrierOpen = new AtomicBoolean(false);
+
+    private volatile @Nullable BlockEntityHandle blockEntity;
+    protected volatile @Nullable SuctionBounds suctionBounds;
+    private volatile @Nullable Object cachedNativeAabb;
+    private volatile boolean customCarrier = false;
+
+    protected AbstractAetherChest(
+            AetherChestsPlugin plugin,
+            UUID placer,
+            BlockPosKey position,
+            ChestProfile profile
+    ) {
+        this.plugin = plugin;
+        this.placer = placer;
+        this.position = position;
+        this.profile = profile;
+        this.suctionBounds = computeSuctionBounds(position, profile);
+    }
+
+    public static @Nullable SuctionBounds computeSuctionBounds(BlockPosKey pos, ChestProfile profile) {
+        ChestProfile.SuctionSpec suction = profile.suction();
+        if (!suction.enabled()) {
+            return null;
+        }
+        double minX;
+        double maxX;
+        double minZ;
+        double maxZ;
+        if (suction.chunk()) {
+            int chunkOriginX = (pos.x() >> 4) << 4;
+            int chunkOriginZ = (pos.z() >> 4) << 4;
+            minX = chunkOriginX;
+            maxX = chunkOriginX + 16.0;
+            minZ = chunkOriginZ;
+            maxZ = chunkOriginZ + 16.0;
+        } else {
+            minX = pos.x() - suction.rangeX();
+            maxX = pos.x() + 1.0 + suction.rangeX();
+            minZ = pos.z() - suction.rangeZ();
+            maxZ = pos.z() + 1.0 + suction.rangeZ();
+        }
+        double minY = pos.y() - suction.rangeY();
+        double maxY = pos.y() + 1.0 + suction.rangeY();
+        return new SuctionBounds(suction.chunk(), minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    public @Nullable SuctionBounds getSuctionBounds() {
+        return suctionBounds;
+    }
+
+    protected final void invalidateSuctionAabbCache() {
+        this.cachedNativeAabb = null;
+    }
+
+    public @Nullable Object getOrCreateNativeAabb(Function<SuctionBounds, Object> factory) {
+        SuctionBounds bounds = getSuctionBounds();
+        if (bounds == null) {
+            this.cachedNativeAabb = null;
+            return null;
+        }
+        Object existing = this.cachedNativeAabb;
+        if (existing == null) {
+            existing = factory.apply(bounds);
+            this.cachedNativeAabb = existing;
+        }
+        return existing;
+    }
+
+    public boolean tryBeginAutoSell() {
+        return autoSellInProgress.compareAndSet(false, true);
+    }
+
+    public void endAutoSell() {
+        autoSellInProgress.set(false);
+    }
+
+    public AbstractAetherChest resolveBackingChest() {
+        return this;
+    }
+
+    public ChestProfile getEffectiveProfile() {
+        return this.profile;
+    }
+
+    public ChestProfile getVisualParticleProfile() {
+        return this.profile;
+    }
+
+    public boolean isLinkedInvalidated() {
+        return false;
+    }
+
+    public boolean isPendingDestroy() {
+        return false;
+    }
+
+    @Override
+    public UUID getPlacer() {
+        return placer;
+    }
+
+    public void setPlacer(UUID placer) {
+        if (placer != null) {
+            this.placer = placer;
+        }
+    }
+
+    public BlockPosKey getPosition() {
+        return position;
+    }
+
+    @Override
+    public Location getLocation() {
+        Location loc = position.toLocation();
+        if (loc == null) {
+            throw new IllegalStateException("World '" + position.worldName() + "' is not loaded for chest " + position);
+        }
+        return loc;
+    }
+
+    @Override
+    public ChestProfile getProfile() {
+        return profile;
+    }
+
+    public void updateProfile(ChestProfile newProfile) {
+        this.profile = newProfile;
+        this.suctionBounds = computeSuctionBounds(position, newProfile);
+        invalidateSuctionAabbCache();
+        invalidateCapacityCache();
+        onProfileUpdated(newProfile);
+        plugin.getChestManager().syncChestTicker(this);
+    }
+
+    public void invalidateCapacityCache() {
+    }
+
+    protected void onProfileUpdated(ChestProfile newProfile) {
+    }
+
+    @Override
+    public ChestType getChestType() {
+        return profile.chestType();
+    }
+
+    @Override
+    public void markDirty() {
+        if (!dirty.get()) {
+            dirty.set(true);
+        }
+    }
+
+    public boolean isDirty() {
+        return dirty.get();
+    }
+
+    public boolean consumeDirty() {
+        return dirty.getAndSet(false);
+    }
+
+    @Override
+    public boolean isRemoved() {
+        return removed.get();
+    }
+
+    public void markRemoved() {
+        removed.set(true);
+        activeViewers.clear();
+        switchingViewers.clear();
+        carrierOpen.set(false);
+        cancelTickTask();
+    }
+
+    public boolean isCustomCarrier() {
+        return customCarrier;
+    }
+
+    public void setCustomCarrier(boolean customCarrier) {
+        this.customCarrier = customCarrier;
+    }
+
+    public void markPageSwitching(UUID playerId) {
+        switchingViewers.add(playerId);
+    }
+
+    public void handlePlayerOpen(Player player) {
+        if (removed.get() || player.getGameMode() == GameMode.SPECTATOR) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        switchingViewers.remove(uuid);
+        activeViewers.add(uuid);
+        if (customCarrier && carrierOpen.compareAndSet(false, true)) {
+            applyCarrierOpenState(true, player);
+        }
+        wakeOpenParticlesIfNeeded();
+    }
+
+    public void wakeOpenParticlesIfNeeded() {
+        if (!getVisualParticleProfile().visuals().openParticles().isEmpty() && !removed.get()) {
+            plugin.getChestManager().syncChestTicker(this);
+        }
+    }
+
+    public void prepareForMenuOpen() {
+    }
+
+    public void handlePlayerClose(Player player, boolean checkNextTick) {
+        UUID uuid = player.getUniqueId();
+        boolean wasSwitching = switchingViewers.remove(uuid);
+        if (!activeViewers.contains(uuid)) {
+            return;
+        }
+
+        if (wasSwitching || checkNextTick) {
+            player.getScheduler().runDelayed(plugin, task -> finalizeViewerClose(player, uuid), null, 1L);
+            return;
+        }
+        removeViewerAndSync(player, uuid);
+    }
+
+    public void forceCloseCarrierState() {
+        activeViewers.clear();
+        switchingViewers.clear();
+        if (customCarrier && carrierOpen.compareAndSet(true, false)) {
+            applyCarrierOpenState(false, null);
+        }
+    }
+
+    public boolean hasActiveNonSpectatorViewers() {
+        pruneStaleViewers();
+        return !activeViewers.isEmpty();
+    }
+
+    private void finalizeViewerClose(Player player, UUID uuid) {
+        if (player.isOnline()) {
+            Inventory top = player.getOpenInventory().getTopInventory();
+            if (top.getHolder(false) instanceof AetherInventoryHolder holder && holder.getChest() == this) {
+                return;
+            }
+        }
+        removeViewerAndSync(player.isOnline() ? player : null, uuid);
+    }
+
+    private void removeViewerAndSync(@Nullable Player player, UUID uuid) {
+        activeViewers.remove(uuid);
+        pruneStaleViewers();
+        if (activeViewers.isEmpty()) {
+            if (customCarrier && carrierOpen.compareAndSet(true, false)) {
+                applyCarrierOpenState(false, player);
+            }
+            if (!removed.get() && !needsTicking()) {
+                plugin.getChestManager().unregisterChestTicker(this);
+            }
+        }
+    }
+
+    private void pruneStaleViewers() {
+        activeViewers.removeIf(id -> {
+            Player online = Bukkit.getPlayer(id);
+            return online == null || !online.isOnline() || online.getGameMode() == GameMode.SPECTATOR;
+        });
+    }
+
+    private void applyCarrierOpenState(boolean open, @Nullable Player actor) {
+        Location loc = position.toLocation();
+        if (loc == null || !loc.isChunkLoaded()) {
+            return;
+        }
+        Runnable task = () -> {
+            if (removed.get() && open) {
+                return;
+            }
+            if (open) {
+                plugin.getCarrierBridge().syncOpenState(this, true);
+                plugin.getCarrierBridge().playOpenSound(loc);
+                loc.getWorld().sendGameEvent(actor, GameEvent.CONTAINER_OPEN, loc.toVector());
+            } else {
+                plugin.getCarrierBridge().syncOpenState(this, false);
+                plugin.getCarrierBridge().playCloseSound(loc);
+                loc.getWorld().sendGameEvent(actor, GameEvent.CONTAINER_CLOSE, loc.toVector());
+            }
+        };
+        if (Bukkit.isOwnedByCurrentRegion(loc)) {
+            task.run();
+        } else {
+            Bukkit.getRegionScheduler().execute(plugin, loc, task);
+        }
+    }
+
+    public @Nullable BlockEntityHandle getBlockEntity() {
+        return blockEntity;
+    }
+
+    public void setBlockEntity(@Nullable BlockEntityHandle blockEntity) {
+        this.blockEntity = blockEntity;
+    }
+
+    public List<HumanEntity> getBlockEntityViewers() {
+        BlockEntityHandle be = this.blockEntity;
+        if (be != null) {
+            return be.getViewers();
+        }
+        List<HumanEntity> viewers = new ArrayList<>();
+        for (Inventory page : getPages()) {
+            viewers.addAll(page.getViewers());
+        }
+        return viewers;
+    }
+
+    public boolean needsTicking() {
+        if (removed.get() || isLinkedInvalidated() || isPendingDestroy()) {
+            return false;
+        }
+        ChestProfile functional = getEffectiveProfile();
+        ChestProfile particleProfile = getVisualParticleProfile();
+        return !particleProfile.visuals().idleParticles().isEmpty()
+                || functional.suction().enabled()
+                || functional.sell().enabled()
+                || (!particleProfile.visuals().openParticles().isEmpty() && isCurrentlyOpen());
+    }
+
+    public void startTickTaskIfNeeded() {
+        plugin.getChestManager().syncChestTicker(this);
+    }
+
+    public boolean isCurrentlyOpen() {
+        return hasActiveNonSpectatorViewers()
+                || (!customCarrier && blockEntity != null && blockEntity.getViewingCount() > 0);
+    }
+
+    public void cancelTickTask() {
+        plugin.getChestManager().unregisterChestTicker(this);
+    }
+
+    public static long computeChunkPhaseOffset(@Nullable ChunkKey chunkKey) {
+        if (chunkKey == null) {
+            return 0L;
+        }
+        return mixPhaseHash((chunkKey.chunkX() * 73856093L) ^ (chunkKey.chunkZ() * 19349663L));
+    }
+
+    public static long computeBlockPhaseOffset(int x, int y, int z) {
+        return mixPhaseHash((x * 73856093L) ^ (y * 83492791L) ^ (z * 19349663L));
+    }
+
+    private static long mixPhaseHash(long hash) {
+        return Math.floorMod(hash, TICK_PHASE_MODULUS);
+    }
+
+    public static long computeEffectiveSuctionInterval(long baseInterval, int idleMisses) {
+        long clampedBase = Math.max(1L, baseInterval);
+        long maxCap = Math.max(clampedBase, Math.min(clampedBase * 3L, MAX_SUCTION_BACKOFF_CAP_TICKS));
+        if (idleMisses >= BACKOFF_TIER_2_MISSES) {
+            return Math.min(maxCap, clampedBase * 3L);
+        }
+        if (idleMisses >= BACKOFF_TIER_1_MISSES) {
+            return Math.min(maxCap, clampedBase * 2L);
+        }
+        return clampedBase;
+    }
+
+    public boolean tickOnce(
+            World world,
+            boolean runParticles,
+            boolean runSuction,
+            boolean runSell
+    ) {
+        if (isLinkedInvalidated() || isPendingDestroy()) {
+            return false;
+        }
+        ChestProfile current = getEffectiveProfile();
+        if (runParticles) {
+            ChestProfile particleProfile = getVisualParticleProfile();
+            boolean hasIdle = !particleProfile.visuals().idleParticles().isEmpty();
+            boolean hasOpenCfg = !particleProfile.visuals().openParticles().isEmpty();
+            if (hasIdle || hasOpenCfg) {
+                boolean isOpen = hasOpenCfg && isCurrentlyOpen();
+                if (hasIdle || isOpen) {
+                    plugin.getParticleService().spawnParticles(world, this.position, particleProfile, isOpen);
+                }
+            }
+        }
+        boolean foundCandidates = false;
+        if (runSuction && current.suction().enabled()) {
+            foundCandidates = plugin.getSuctionService().collectNearbyItems(world, this, current);
+        }
+        if (runSell && current.sell().enabled()) {
+            plugin.getAutoSellService().processChest(this);
+        }
+        return foundCandidates;
+    }
+
+    public int computeRedstoneSignal() {
+        if (isLinkedInvalidated() || isPendingDestroy() || !getEffectiveProfile().interaction().hasSignal()) {
+            return 0;
+        }
+        return computeRawRedstoneSignal();
+    }
+
+    protected static int toComparatorSignal(double ratio) {
+        if (ratio <= 0.0) {
+            return 0;
+        }
+        double clamped = Math.min(1.0, ratio);
+        return Math.min(15, (int) Math.floor(clamped * 14.0) + 1);
+    }
+
+    protected abstract int computeRawRedstoneSignal();
+
+    public abstract Component getPageTitle(int page);
+
+    public abstract PageContainer getPageContainer(int page);
+
+    public abstract int getTotalSlotCount();
+
+    public abstract boolean isNativeEmpty();
+
+    public abstract Object getNativeAllItemsView();
+
+    public abstract Object getNativeItem(int slot);
+
+    public abstract void setNativeItem(int slot, Object nativeStack);
+
+    public abstract Object removeNativeItem(int slot, int amount);
+
+    public abstract Object removeNativeItemNoUpdate(int slot);
+
+    public abstract int[] getSlotsForFace(@Nullable BlockFace side);
+
+    public abstract boolean canPlaceNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
+
+    public abstract boolean canTakeNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
+
+    public abstract void handleInventoryClick(InventoryClickEvent event);
+
+    public abstract void onBreak(@Nullable Player breaker, BlockBreakEvent event);
+
+    public abstract ChestSnapshot createSnapshot();
+}

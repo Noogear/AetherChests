@@ -1,0 +1,35 @@
+import io.papermc.paperweight.userdev.ReobfArtifactConfiguration
+
+plugins {
+    id 'java-library'
+    id 'io.papermc.paperweight.userdev'
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    }
+}
+
+paperweight.reobfArtifactConfiguration = ReobfArtifactConfiguration.getMOJANG_PRODUCTION()
+
+apply from: rootProject.file('gradle/nms-shared.gradle')
+
+def devBundleVersion = providers.gradleProperty('nms263Bundle').getOrElse('26.3.build.262-stable')
+
+dependencies {
+    paperweight.paperDevBundle(devBundleVersion)
+}
+
+configurations.named('reobf') {
+    canBeConsumed = false
+}
+
+tasks.named('reobfJar') {
+    enabled = false
+}
+
+tasks.named('compileJava') {
+    options.encoding = 'UTF-8'
+    options.release.set(25)
+}
