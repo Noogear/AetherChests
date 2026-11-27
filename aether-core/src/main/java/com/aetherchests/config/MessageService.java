@@ -71,6 +71,25 @@ public final class MessageService {
         sender.sendMessage(deserialize(raw, placeholders));
     }
 
+    public void sendWithFallback(
+            CommandSender sender,
+            String key,
+            String fallbackMiniMessage,
+            TagResolver... placeholders
+    ) {
+        String raw = messages.get(key);
+        if (raw == null) {
+            if (fallbackMiniMessage != null && !fallbackMiniMessage.isEmpty()) {
+                sender.sendMessage(deserialize(fallbackMiniMessage, placeholders));
+            }
+            return;
+        }
+        if (raw.isEmpty()) {
+            return;
+        }
+        sender.sendMessage(deserialize(raw, placeholders));
+    }
+
     public Component deserialize(@Nullable String miniMessageText, TagResolver... extraResolvers) {
         if (miniMessageText == null || miniMessageText.isEmpty()) {
             return Component.empty();

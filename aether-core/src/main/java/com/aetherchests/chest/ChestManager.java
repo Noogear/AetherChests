@@ -173,6 +173,14 @@ public final class ChestManager {
                 || plugin.getCarrierBridge().isCustomChestBlock(block);
     }
 
+    public boolean hasChestAt(@Nullable Location location) {
+        if (location == null || location.getWorld() == null) {
+            return false;
+        }
+        BlockPosKey pos = BlockPosKey.of(location);
+        return activeChests.containsKey(pos) || residentParents.containsKey(pos);
+    }
+
     public ItemStack createChestItem(ChestProfile profile, int amount) {
         ItemStack custom = plugin.getCarrierBridge().createCustomItem(profile, amount);
         return custom != null ? custom : profile.createItemStack(amount);
@@ -428,6 +436,7 @@ public final class ChestManager {
         databaseService.saveBatchAsync(List.of(linked.createSnapshot()));
         if (location.isChunkLoaded()) {
             linked.startTickTaskIfNeeded();
+            plugin.getHologramService().onChestActivated(linked);
         }
         return linked;
     }
@@ -489,6 +498,7 @@ public final class ChestManager {
                     chest.setCustomCarrier(true);
                     plugin.getCarrierBridge().bindCustomChest(location, chest);
                     chest.startTickTaskIfNeeded();
+                    plugin.getHologramService().onChestActivated(chest);
                     return;
                 }
             }
@@ -500,6 +510,7 @@ public final class ChestManager {
                 plugin.getNmsBridge().injectBlockEntity(chest);
             }
             chest.startTickTaskIfNeeded();
+            plugin.getHologramService().onChestActivated(chest);
         };
         if (Bukkit.isOwnedByCurrentRegion(location)) {
             activateTask.run();
@@ -574,6 +585,7 @@ public final class ChestManager {
             if (existing != null) {
                 if (location.isChunkLoaded()) {
                     existing.startTickTaskIfNeeded();
+                    plugin.getHologramService().onChestActivated(existing);
                 }
                 return existing;
             }
@@ -589,6 +601,7 @@ public final class ChestManager {
         databaseService.saveBatchAsync(List.of(created.createSnapshot()));
         if (location.isChunkLoaded()) {
             created.startTickTaskIfNeeded();
+            plugin.getHologramService().onChestActivated(created);
         }
         return created;
     }
@@ -614,6 +627,7 @@ public final class ChestManager {
                             resident.setCustomCarrier(true);
                         }
                         resident.startTickTaskIfNeeded();
+                        plugin.getHologramService().onChestActivated(resident);
                         chest = resident;
                     }
                 }
@@ -638,6 +652,7 @@ public final class ChestManager {
                                     chest.setCustomCarrier(true);
                                 }
                                 chest.startTickTaskIfNeeded();
+                                plugin.getHologramService().onChestActivated(chest);
                             }
                         }
                     }
@@ -673,6 +688,7 @@ public final class ChestManager {
 
         boolean wasCustomCarrier = chest.isCustomCarrier();
         chest.markRemoved();
+        plugin.getHologramService().onChestRemoved(pos);
 
         Location loc = pos.toLocation();
         if (loc != null && Bukkit.isOwnedByCurrentRegion(loc)) {
@@ -840,10 +856,12 @@ public final class ChestManager {
                 if (ItemUtil.isContainerMaterial(block.getType())) {
                     plugin.getNmsBridge().injectBlockEntity(chest);
                     chest.startTickTaskIfNeeded();
+                    plugin.getHologramService().onChestActivated(chest);
                 } else if (plugin.getCarrierBridge().isCustomChestBlock(block)) {
                     chest.setCustomCarrier(true);
                     plugin.getCarrierBridge().bindCustomChest(chestLoc, chest);
                     chest.startTickTaskIfNeeded();
+                    plugin.getHologramService().onChestActivated(chest);
                 } else if (validateNonVanilla) {
                     plugin.getLogger().info("Removing orphaned chest at " + chest.getPosition().serialize());
                     removeChest(chest);
@@ -861,6 +879,7 @@ public final class ChestManager {
     public void handleChunkUnload(Chunk chunk) {
         ChunkKey chunkKey = ChunkKey.of(chunk);
         cancelChunkTicker(chunkKey);
+        plugin.getHologramService().onChunkUnloaded(chunkKey);
         Set<AbstractAetherChest> chunkChests = chestsByChunk.remove(chunkKey);
         if (chunkChests == null || chunkChests.isEmpty()) {
             return;
@@ -970,6 +989,7 @@ public final class ChestManager {
 
     public void handleWorldUnload(World world) {
         String worldName = world.getName();
+        plugin.getHologramService().onWorldUnloaded(worldName);
         for (ChunkKey key : List.copyOf(chunkTickers.keySet())) {
             if (worldName.equals(key.worldName())) {
                 cancelChunkTicker(key);
@@ -1139,7 +1159,10 @@ public final class ChestManager {
             if (child instanceof LinkedAetherChest linked && !linked.isRemoved()) {
                 Location childLoc = childPos.toLocation();
                 if (childLoc != null) {
-                    Runnable syncTask = () -> syncChestTicker(linked);
+                    Runnable syncTask = () -> {
+                        syncChestTicker(linked);
+                        plugin.getHologramService().onChestProfileUpdated(linked);
+                    };
                     if (Bukkit.isOwnedByCurrentRegion(childLoc)) {
                         syncTask.run();
                     } else {

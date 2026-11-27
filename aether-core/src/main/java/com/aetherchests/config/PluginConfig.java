@@ -46,7 +46,7 @@ public final class PluginConfig {
     );
 
     private static final Set<String> CORE_ROOT_KEYS = Set.of(
-            "database", "settings", "craftengine", "storage-unit-gui", "linked-chest"
+            "database", "settings", "craftengine", "storage-unit-gui", "linked-chest", "hologram"
     );
     private static final Set<String> DATABASE_KEYS = Set.of(
             "type", "host", "port", "database", "username", "password", "prefix",
@@ -57,7 +57,7 @@ public final class PluginConfig {
             "maximum-pickup-delay", "max-stacks-on-drop", "explode-drop-chance",
             "compact-number-format", "suction-interval-ticks", "sell-interval-ticks",
             "particle-interval-ticks", "sell-command", "sell-notify-interval-ticks",
-            "stacker-provider", "detailed-sell-notifier"
+            "stacker-provider", "detailed-sell-notifier", "allow-adjacent-special-chests"
     );
     private static final Set<String> CRAFTENGINE_KEYS = Set.of("enabled");
     private static final Set<String> GUI_ROOT_KEYS = Set.of("empty-display-item", "filled-display-item");
@@ -80,10 +80,12 @@ public final class PluginConfig {
     private long sellNotifyIntervalTicks = 12000L;
     private StackerProviderType stackerProviderType = StackerProviderType.AUTO;
     private boolean detailedSellNotifier = true;
+    private boolean allowAdjacentSpecialChests = true;
     private boolean craftEngineEnabled = true;
 
     private StorageUnitGuiConfig storageUnitGuiConfig = StorageUnitGuiConfig.DEFAULT;
     private LinkedChestConfig linkedChestConfig = LinkedChestConfig.DEFAULT;
+    private HologramConfig hologramConfig = HologramConfig.DEFAULT;
     private volatile Reference2DoubleMap<Material> defaultPrices = Reference2DoubleMaps.emptyMap();
     private volatile Reference2ObjectMap<Material, BigDecimal> defaultUnitPrices = Reference2ObjectMaps.emptyMap();
     private final Map<String, ChestProfile> profiles = new ConcurrentHashMap<>();
@@ -131,6 +133,7 @@ public final class PluginConfig {
         craftEngineEnabled = readCraftEngineEnabled(root);
         storageUnitGuiConfig = loadStorageGuiConfig(root.section("storage-unit-gui"));
         linkedChestConfig = loadLinkedChestConfig(root.section("linked-chest"));
+        hologramConfig = loadHologramConfig(root.section("hologram"));
 
         ConfigSection pricesRoot = YamlConfigLoader.loadFile(
                 dataDirectory.resolve("prices.yml"),
@@ -221,6 +224,7 @@ public final class PluginConfig {
         sellNotifyIntervalTicks = settings.getLong("sell-notify-interval-ticks", 12000L, 0L, Long.MAX_VALUE);
         stackerProviderType = parseStackerProviderType(settings);
         detailedSellNotifier = settings.getBoolean("detailed-sell-notifier", true);
+        allowAdjacentSpecialChests = settings.getBoolean("allow-adjacent-special-chests", true);
     }
 
     private static StackerProviderType parseStackerProviderType(ConfigSection settings) {
@@ -303,6 +307,32 @@ public final class PluginConfig {
                 ownerOnlyBind,
                 requireParentContainerPermission,
                 ownerOnlyPlace
+        );
+    }
+
+    private HologramConfig loadHologramConfig(ConfigSection holo) {
+        if (holo.isEmpty()) {
+            return HologramConfig.DEFAULT;
+        }
+        holo.warnUnknownKeys(Set.of(
+                "enabled",
+                "view-distance",
+                "scan-interval-ticks",
+                "default-refresh-interval-ticks",
+                "sales-window-seconds"
+        ));
+        boolean enabled = holo.getBoolean("enabled", true);
+        double viewDistance = holo.getDouble("view-distance", 24.0, 2.0, 128.0);
+        int scanIntervalTicks = holo.getInt("scan-interval-ticks", 10, 1, 1200);
+        long defaultRefreshTicks = holo.getLong("default-refresh-interval-ticks", 20L, 0L, 72000L);
+        int salesWindowSeconds = holo.getInt("sales-window-seconds", 600, 10, 86400);
+
+        return HologramConfig.of(
+                enabled,
+                viewDistance,
+                scanIntervalTicks,
+                defaultRefreshTicks,
+                salesWindowSeconds
         );
     }
 
@@ -411,6 +441,10 @@ public final class PluginConfig {
         return detailedSellNotifier;
     }
 
+    public boolean isAllowAdjacentSpecialChests() {
+        return allowAdjacentSpecialChests;
+    }
+
     public boolean isCraftEngineEnabled() {
         return craftEngineEnabled;
     }
@@ -421,6 +455,10 @@ public final class PluginConfig {
 
     public LinkedChestConfig getLinkedChestConfig() {
         return linkedChestConfig;
+    }
+
+    public HologramConfig getHologramConfig() {
+        return hologramConfig;
     }
 
     public Map<Material, Double> getDefaultPrices() {
@@ -521,5 +559,45 @@ public final class PluginConfig {
                 "<aqua>{item_name} <dark_gray>| <gold>存储单元",
                 List.of("<gray>数量: <gold>{amount_exact}")
         );
+    }
+
+    public record HologramConfig(
+            boolean enabled,
+            double viewDistance,
+            double viewDistanceSq,
+            int chunkRadius,
+            int scanIntervalTicks,
+            long defaultRefreshIntervalTicks,
+            int salesWindowSeconds,
+            long salesWindowMillis
+    ) {
+        public static final HologramConfig DEFAULT = of(
+                true,
+                24.0,
+                10,
+                20L,
+                600
+        );
+
+        public static HologramConfig of(
+                boolean enabled,
+                double viewDistance,
+                int scanIntervalTicks,
+                long defaultRefreshIntervalTicks,
+                int salesWindowSeconds
+        ) {
+            double clampedDist = Math.max(2.0, viewDistance);
+            int radius = Math.max(1, (int) Math.ceil(clampedDist / 16.0));
+            return new HologramConfig(
+                    enabled,
+                    clampedDist,
+                    clampedDist * clampedDist,
+                    radius,
+                    Math.max(1, scanIntervalTicks),
+                    Math.max(0L, defaultRefreshIntervalTicks),
+                    Math.max(10, salesWindowSeconds),
+                    Math.max(10, salesWindowSeconds) * 1000L
+            );
+        }
     }
 }

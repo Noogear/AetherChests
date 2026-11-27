@@ -97,27 +97,17 @@ public final class SellNotifierService {
                                 "sell-notify-line",
                                 Placeholder.unparsed("amount", String.valueOf(qty)),
                                 Placeholder.component("item", Component.translatable(itemEntry.getKey().translationKey())),
-                                Placeholder.unparsed("price", formatMoney(money, compact))
+                                Placeholder.unparsed("price", NumberFormatUtil.formatMoney(money, compact))
                         );
                     }
                 }
                 plugin.getMessageService().send(
                         player,
                         "sell-notify-footer",
-                        Placeholder.unparsed("total", formatMoney(total, compact))
+                        Placeholder.unparsed("total", NumberFormatUtil.formatMoney(total, compact))
                 );
             }, null);
         }
-    }
-
-    private static String formatMoney(BigDecimal value, boolean compact) {
-        if (compact && value.compareTo(BigDecimal.valueOf(1_000)) >= 0) {
-            return NumberFormatUtil.formatCompact(value.toBigInteger());
-        }
-        BigDecimal normalized = value.stripTrailingZeros();
-        return normalized.scale() <= 0
-                ? normalized.toPlainString()
-                : normalized.setScale(Math.min(2, normalized.scale()), java.math.RoundingMode.HALF_UP).toPlainString();
     }
 
     private static final class SaleBucket {

@@ -19,6 +19,7 @@ import com.aetherchests.listener.LinkedChestListener;
 import com.aetherchests.platform.NmsPlatformBridge;
 import com.aetherchests.platform.NmsPlatformLoader;
 import com.aetherchests.service.AutoSellService;
+import com.aetherchests.service.HologramService;
 import com.aetherchests.service.ParticleService;
 import com.aetherchests.service.SellNotifierService;
 import com.aetherchests.service.SuctionService;
@@ -51,6 +52,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     private AutoSellService autoSellService;
     private ChestManager chestManager;
     private ProtectionService protectionService;
+    private HologramService hologramService;
 
     private volatile ChestCarrierBridge carrierBridge = ChestCarrierBridge.NOOP;
     private volatile StackerProvider stackerProvider = DEFAULT_STACKER;
@@ -89,6 +91,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.autoSellService = new AutoSellService(this);
         this.chestManager = new ChestManager(this, databaseService);
         this.protectionService = new ProtectionService(this);
+        this.hologramService = new HologramService(this);
 
         try {
             databaseService.initialize();
@@ -135,11 +138,13 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         chestManager.loadInitialData();
         chestManager.startAutoSaveTask();
         sellNotifierService.start();
+        hologramService.start();
         initialized = true;
         boolean roseStackerHooked = stackerProvider.getClass().getSimpleName().equals("RoseStackerHook");
         getLogger().info("AetherChests enabled successfully (Paper/Folia 1.21.4+"
                 + (carrierBridge.isAvailable() ? ", CraftEngine hooked" : "")
-                + (roseStackerHooked ? ", RoseStacker hooked" : "") + ").");
+                + (roseStackerHooked ? ", RoseStacker hooked" : "")
+                + (hologramService.isBridgeAvailable() ? ", PacketEvents hooked" : "") + ").");
     }
 
     public void refreshConfiguredStackerProvider() {
@@ -175,6 +180,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         }
         AetherChestsAPI.unregisterProvider();
         sellNotifierService.stop();
+        hologramService.shutdown();
         carrierBridge.onAetherChestsDisable();
         chestManager.shutdownFlushBlocking();
         getLogger().info("AetherChests disabled cleanly.");
@@ -218,6 +224,10 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     public ProtectionService getProtectionService() {
         return protectionService;
+    }
+
+    public HologramService getHologramService() {
+        return hologramService;
     }
 
     @Override

@@ -615,6 +615,21 @@ class AetherChestsUnitTest {
         assertNotNull(cfg.getProfile("sell_chest"));
         assertNotNull(cfg.getProfile("linked_chest"));
         assertEquals(5, cfg.getAllProfiles().size());
+        assertTrue(cfg.isAllowAdjacentSpecialChests());
+        assertTrue(cfg.getHologramConfig().enabled());
+        assertEquals(24.0, cfg.getHologramConfig().viewDistance());
+        assertEquals(600, cfg.getHologramConfig().salesWindowSeconds());
+        var unitHolo = cfg.getProfile("storage_unit").visuals().hologram();
+        assertTrue(unitHolo.iconEnabled());
+        assertTrue(unitHolo.itemPlaceholders());
+        assertEquals(1.72, unitHolo.offsetY());
+        assertEquals(1.32, unitHolo.iconOffsetY());
+        assertEquals(0.85f, unitHolo.textScale());
+        assertEquals(0.45f, unitHolo.iconScale());
+        assertTrue(cfg.getProfile("sell_chest").visuals().hologram().salesPlaceholders());
+        assertFalse(cfg.getProfile("sell_chest").visuals().hologram().iconEnabled());
+        assertTrue(cfg.getProfile("chunk_collector").visuals().hologram().isPureStaticRuntime());
+        assertFalse(cfg.getProfile("linked_chest").visuals().hologram().overrideParent());
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings/errors loading default configs: " + logged);
     }
@@ -1128,6 +1143,189 @@ class AetherChestsUnitTest {
 
     private static void assertSameOrEquals(Object expected, Object actual) {
         assertEquals(expected, actual);
+    }
+
+    @Test
+    void slidingSalesTrackerAggregatesAndExpiresWindowAccurately() {
+        com.aetherchests.service.SlidingSalesTracker tracker = new com.aetherchests.service.SlidingSalesTracker();
+        long windowMs = 600_000L; // 10 minutes -> 10s per bucket
+        long[] out = new long[2];
+
+        tracker.record(1_000_000L, windowMs, 10, new java.math.BigDecimal("125.50"));
+        tracker.record(1_005_000L, windowMs, 5, new java.math.BigDecimal("24.50"));
+        tracker.record(1_300_000L, windowMs, 20, new java.math.BigDecimal("500.00"));
+
+        tracker.queryWindow(1_305_000L, windowMs, out);
+        assertEquals(0, new java.math.BigDecimal("650.0000").compareTo(
+                com.aetherchests.service.SlidingSalesTracker.fromScaledRevenue(out[0])));
+        assertEquals(35L, out[1]);
+
+        // After 10 minutes from the first two sales, only the 1_300_000 sale remains.
+        tracker.queryWindow(1_610_000L, windowMs, out);
+        assertEquals(0, new java.math.BigDecimal("500.0000").compareTo(
+                com.aetherchests.service.SlidingSalesTracker.fromScaledRevenue(out[0])));
+        assertEquals(20L, out[1]);
+
+        // After 10 minutes past the last sale, window returns 0.
+        tracker.queryWindow(1_910_000L, windowMs, out);
+        assertEquals(0L, out[0]);
+        assertEquals(0L, out[1]);
+
+        assertEquals("1.25K", NumberFormatUtil.formatMoney(new java.math.BigDecimal("1250.5"), true));
+        assertEquals("1,250.5", NumberFormatUtil.formatExactMoney(new java.math.BigDecimal("1250.50")));
+        assertFalse(com.aetherchests.hook.hologram.HologramBridge.NOOP.isAvailable());
+    }
+
+    @Test
+    void hologramConfigAndPerChestSpecsCompilePrecomputedFastPaths(@TempDir Path dataDir) throws Exception {
+        Files.writeString(dataDir.resolve("config.yml"), """
+                hologram:
+                  enabled: true
+                  view-distance: 36.0
+                  scan-interval-ticks: 5
+                  default-refresh-interval-ticks: 40
+                  sales-window-seconds: 300
+                """, StandardCharsets.UTF_8);
+        Files.writeString(dataDir.resolve("prices.yml"), "", StandardCharsets.UTF_8);
+        Path chestsDir = dataDir.resolve("chests");
+        Files.createDirectories(chestsDir);
+        Files.writeString(chestsDir.resolve("holo.yml"), """
+                chests:
+                  static_collector:
+                    type: CHEST
+                    visuals:
+                      hologram:
+                        enabled: true
+                        offset:
+                          y: 1.5
+                        background-color: 'transparent'
+                        lines:
+                          - '<gold>Static Collector'
+                  custom_storage:
+                    type: STORAGE_UNIT
+                    visuals:
+                      hologram:
+                        enabled: true
+                        refresh-interval-ticks: 8
+                        background-color: '#80112233'
+                        icon:
+                          enabled: true
+                          offset-y: 1.2
+                          scale: 0.6
+                          hide-when-empty: false
+                          empty-material: BARRIER
+                        lines:
+                          - '<aqua>{item_name} x{amount_formatted}'
+                        empty-lines:
+                          - '<gray>Empty'
+                  custom_seller:
+                    type: CHEST
+                    sell:
+                      enabled: true
+                    visuals:
+                      hologram:
+                        enabled: true
+                        refresh-interval-ticks: 15
+                        lines:
+                          - '<pink>Sales: {sales_window} ({sales_window_minutes}m)'
+                  static_icon_storage:
+                    type: STORAGE_UNIT
+                    visuals:
+                      hologram:
+                        enabled: true
+                        icon:
+                          enabled: true
+                        lines:
+                          - '<yellow>Static Title With Icon'
+                """, StandardCharsets.UTF_8);
+
+        List<String> logged = new java.util.ArrayList<>();
+        Logger captureLogger = Logger.getAnonymousLogger();
+        captureLogger.setUseParentHandlers(false);
+        captureLogger.addHandler(new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                logged.add(record.getLevel().getName() + ":" + record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+
+        PluginConfig cfg = new PluginConfig(
+                dataDir,
+                n -> null,
+                Component::text,
+                (m, n, l, im, c, g) -> null,
+                captureLogger
+        );
+        assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
+                () -> "Unexpected warnings/errors: " + logged);
+
+        PluginConfig.HologramConfig hc = cfg.getHologramConfig();
+        assertTrue(hc.enabled());
+        assertEquals(36.0, hc.viewDistance());
+        assertEquals(1296.0, hc.viewDistanceSq());
+        assertEquals(3, hc.chunkRadius());
+        assertEquals(5, hc.scanIntervalTicks());
+        assertEquals(40L, hc.defaultRefreshIntervalTicks());
+        assertEquals(300, hc.salesWindowSeconds());
+        assertEquals(300_000L, hc.salesWindowMillis());
+
+        var staticIconSpec = cfg.getProfile("static_icon_storage").visuals().hologram();
+        assertTrue(staticIconSpec.enabled());
+        assertTrue(staticIconSpec.iconEnabled());
+        assertFalse(staticIconSpec.dynamicPlaceholders());
+        assertNotNull(staticIconSpec.staticLinesJson());
+
+        // Verify allow-adjacent-special-chests overrides cleanly without warnings.
+        Files.writeString(dataDir.resolve("config.yml"), """
+                settings:
+                  allow-adjacent-special-chests: false
+                """, StandardCharsets.UTF_8);
+        logged.clear();
+        PluginConfig disallowCfg = new PluginConfig(
+                dataDir,
+                n -> null,
+                Component::text,
+                (m, n, l, im, c, g) -> null,
+                captureLogger
+        );
+        assertFalse(disallowCfg.isAllowAdjacentSpecialChests());
+        assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
+                () -> "Unexpected warnings/errors: " + logged);
+
+        var staticSpec = cfg.getProfile("static_collector").visuals().hologram();
+        assertTrue(staticSpec.enabled());
+        assertTrue(staticSpec.isPureStaticRuntime());
+        assertNotNull(staticSpec.staticLinesJson());
+        assertEquals(0, staticSpec.backgroundColor());
+        assertEquals(-1L, staticSpec.refreshIntervalTicks());
+
+        var storageSpec = cfg.getProfile("custom_storage").visuals().hologram();
+        assertTrue(storageSpec.enabled());
+        assertFalse(storageSpec.isPureStaticRuntime());
+        assertTrue(storageSpec.iconEnabled());
+        assertTrue(storageSpec.itemPlaceholders());
+        assertFalse(storageSpec.salesPlaceholders());
+        assertFalse(storageSpec.hideIconWhenEmpty());
+        assertEquals(Material.BARRIER, storageSpec.emptyIconMaterial());
+        assertEquals(8L, storageSpec.refreshIntervalTicks());
+        assertEquals(0x80112233, storageSpec.backgroundColor());
+        assertNotNull(storageSpec.staticEmptyLinesJson());
+
+        var sellerSpec = cfg.getProfile("custom_seller").visuals().hologram();
+        assertTrue(sellerSpec.enabled());
+        assertFalse(sellerSpec.isPureStaticRuntime());
+        assertTrue(sellerSpec.salesPlaceholders());
+        assertFalse(sellerSpec.itemPlaceholders());
+        assertFalse(sellerSpec.iconEnabled());
+        assertEquals(15L, sellerSpec.refreshIntervalTicks());
     }
 
     private static ChestProfile createSuctionProfile(

@@ -39,10 +39,22 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
 
     private static final int[] EMPTY_SLOTS = new int[0];
 
+    public record HologramSummary(
+            @Nullable ItemStack primaryItem,
+            long totalItems,
+            int occupiedSlots,
+            long version
+    ) {
+        public static final HologramSummary EMPTY = new HologramSummary(null, 0L, 0, -1L);
+    }
+
     private volatile List<PageContainer> pages = List.of();
     private volatile int cachedTotalSlotCount = 0;
     private volatile int[] cachedFaceSlots = EMPTY_SLOTS;
     private volatile boolean strictlyFull = false;
+    private volatile long hologramRevision = 0L;
+    private volatile HologramSummary hologramSummary = HologramSummary.EMPTY;
+    private final java.util.concurrent.atomic.AtomicBoolean summaryRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     public RegularAetherChest(
             AetherChestsPlugin plugin,
@@ -149,8 +161,75 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     }
 
     @Override
+    public void markDirty() {
+        super.markDirty();
+        this.hologramRevision++;
+    }
+
+    @Override
     public void invalidateCapacityCache() {
         this.strictlyFull = false;
+        this.hologramRevision++;
+    }
+
+    public long getHologramRevision() {
+        return hologramRevision;
+    }
+
+    public HologramSummary getOrScheduleHologramSummary() {
+        HologramSummary current = this.hologramSummary;
+        if (current.version() == this.hologramRevision) {
+            return current;
+        }
+        if (plugin != null && summaryRefreshQueued.compareAndSet(false, true)) {
+            org.bukkit.Location loc = position.toLocation();
+            if (loc != null && loc.isChunkLoaded()) {
+                if (org.bukkit.Bukkit.isOwnedByCurrentRegion(loc)) {
+                    try {
+                        recomputeHologramSummary();
+                    } finally {
+                        summaryRefreshQueued.set(false);
+                    }
+                    return this.hologramSummary;
+                }
+                org.bukkit.Bukkit.getRegionScheduler().execute(plugin, loc, () -> {
+                    try {
+                        if (!isRemoved()) {
+                            recomputeHologramSummary();
+                        }
+                    } finally {
+                        summaryRefreshQueued.set(false);
+                    }
+                });
+            } else {
+                summaryRefreshQueued.set(false);
+            }
+        }
+        return this.hologramSummary;
+    }
+
+    public void recomputeHologramSummary() {
+        long targetRevision = this.hologramRevision;
+        List<PageContainer> currentPages = this.pages;
+        ItemStack firstItem = null;
+        long total = 0L;
+        int occupied = 0;
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            ItemStack[] slots = currentPages.get(p).snapshotBukkitSlots();
+            for (int i = 0; i < slots.length; i++) {
+                ItemStack item = slots[i];
+                if (ItemUtil.isEmpty(item)) {
+                    continue;
+                }
+                occupied++;
+                total += item.getAmount();
+                if (firstItem == null) {
+                    firstItem = item.clone();
+                    firstItem.setAmount(1);
+                }
+            }
+        }
+        this.hologramSummary = new HologramSummary(firstItem, total, occupied, targetRevision);
     }
 
     public boolean isStrictlyFull() {

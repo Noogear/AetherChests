@@ -23,6 +23,7 @@ info-line: '<gray>{key}: <white>{value}'
 info-footer: '<dark_gray>──────────────────────────────────'
 
 double-chest-blocked: '<prefix><red>特殊箱子不允许与相邻箱子合并为大箱子。'
+adjacent-special-chest-blocked: '<prefix><red>不允许在特殊箱子的相邻六格（上下前后左右）内再放置特殊箱子。'
 storage-wrong-item: '<prefix><red>该存储单元已绑定物品: <white>{item}</white>，无法存入其他物品！'
 storage-full: '<prefix><red>该存储单元已达到最大存储上限！'
 linked-chest-unbound: '<prefix><red>该链接箱尚未绑定父箱！请手持并左键点击目标箱子进行绑定。'

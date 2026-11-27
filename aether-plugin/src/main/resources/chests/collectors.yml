@@ -45,3 +45,23 @@ chests:
             count: 1
             offset: 0.35
         open: []
+      hologram:
+        enabled: true
+        offset:
+          x: 0.0
+          y: 1.32
+          z: 0.0
+        billboard: CENTER
+        text-scale: 0.85
+        line-width: 220
+        background-color: '#66000000'
+        text-opacity: 255
+        shadow: true
+        see-through: false
+        alignment: CENTER
+        view-range: 1.0
+        icon:
+          enabled: false
+        # 不含动态占位符时将在加载期预编译，运行期零文本刷新开销
+        lines:
+          - '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient>'

@@ -20,6 +20,7 @@ dependencies {
     compileOnly('dev.rosewood:rosestacker:1.5.42') {
         transitive = false
     }
+    compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
     implementation('com.zaxxer:HikariCP:6.2.1') {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }

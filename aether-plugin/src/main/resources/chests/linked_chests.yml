@@ -33,3 +33,26 @@ chests:
         #     count: 2
         #     offset: 0.4
         # open: []
+      hologram:
+        # true = 使用下方自定义全息覆盖父箱；false = 继承父箱全息（父箱失效时仍显示 invalidated-lines）
+        enabled: true
+        override-parent: false
+        offset:
+          x: 0.0
+          y: 1.38
+          z: 0.0
+        billboard: CENTER
+        text-scale: 0.85
+        line-width: 220
+        background-color: '#66000000'
+        text-opacity: 255
+        shadow: true
+        see-through: false
+        alignment: CENTER
+        view-range: 1.0
+        # lines:
+        #   - '<gradient:#a855f7:#ec4899><bold>链接箱</bold></gradient>'
+        #   - '<gray>链接至: <white>{parent_name}'
+        invalidated-lines:
+          - '<red><bold>链接已失效</bold></red>'
+          - '<gray>关联父箱已被拆除'

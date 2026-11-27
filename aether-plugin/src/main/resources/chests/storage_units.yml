@@ -38,6 +38,38 @@ chests:
             count: 2
             offset: 0.45
         open: []
+      hologram:
+        enabled: true
+        # 该箱子独立刷新周期（单位：tick；省略则继承 config.yml 中的 default-refresh-interval-ticks）
+        refresh-interval-ticks: 10
+        # 文字全息位置偏移（默认放在图标上方并留足垂直间距，避免与开盖动画或方块顶部遮挡）
+        offset:
+          x: 0.0
+          y: 1.72
+          z: 0.0
+        billboard: CENTER           # CENTER / VERTICAL / HORIZONTAL / FIXED
+        text-scale: 0.85            # 适度缩小字号，防止多格并排摆放时文字横向相互遮挡
+        line-width: 220
+        background-color: '#66000000' # 支持 #AARRGGBB / #RRGGBB / 'transparent'
+        text-opacity: 255
+        shadow: true
+        see-through: false          # 关闭透视，防止隔墙透出遮挡视线
+        alignment: CENTER           # CENTER / LEFT / RIGHT
+        view-range: 1.0
+        icon:
+          enabled: true
+          offset-y: 1.32            # 悬浮于箱顶/木桶顶上方 0.32 格，开盖与全方块均不穿模遮挡
+          scale: 0.45               # GROUND 模式下保持图标清晰且不遮挡上下方文字
+          display-transform: GROUND # GROUND / FIXED / GUI / NONE
+          billboard: CENTER
+          hide-when-empty: true     # 空箱时自动隐藏图标；设为 false 可配合 empty-material 显示占位材质
+        lines:
+          - '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
+          - '<gray>物品: <white>{item_name}'
+          - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
+        empty-lines:
+          - '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
+          - '<gray>状态: <yellow>空存储单元'
 
   suction_storage:
     type: STORAGE_UNIT
@@ -74,3 +106,33 @@ chests:
             count: 2
             offset: 0.4
         open: []
+      hologram:
+        enabled: true
+        refresh-interval-ticks: 10
+        offset:
+          x: 0.0
+          y: 1.72
+          z: 0.0
+        billboard: CENTER
+        text-scale: 0.85
+        line-width: 220
+        background-color: '#66000000'
+        text-opacity: 255
+        shadow: true
+        see-through: false
+        alignment: CENTER
+        view-range: 1.0
+        icon:
+          enabled: true
+          offset-y: 1.32
+          scale: 0.45
+          display-transform: GROUND
+          billboard: CENTER
+          hide-when-empty: true
+        lines:
+          - '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient>'
+          - '<gray>物品: <white>{item_name}'
+          - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
+        empty-lines:
+          - '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient>'
+          - '<gray>状态: <yellow>空存储单元'

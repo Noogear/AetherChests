@@ -2,6 +2,7 @@ package com.aetherchests.config;
 
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
+import com.aetherchests.api.model.HologramSpec;
 import com.aetherchests.api.model.ItemMatcher;
 import com.aetherchests.api.model.ParticleSpec;
 import com.aetherchests.configlib.ConfigSection;
@@ -10,6 +11,9 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -45,8 +49,19 @@ public final class ChestProfileParser {
     private static final Set<String> RANGE_KEYS = Set.of("x", "y", "z");
     private static final Set<String> SELL_KEYS = Set.of("enabled", "multiplier", "deposit-method");
     private static final Set<String> INTERACTION_KEYS = Set.of("auto-collect", "has-signal", "allow-input", "allow-output");
-    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles");
+    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram");
     private static final Set<String> PARTICLE_GROUP_KEYS = Set.of("override-parent", "idle", "open");
+    private static final Set<String> HOLOGRAM_KEYS = Set.of(
+            "enabled", "override-parent", "refresh-interval-ticks", "offset",
+            "icon", "billboard", "text-scale", "line-width", "background-color",
+            "text-opacity", "shadow", "see-through", "default-background",
+            "alignment", "view-range", "lines", "empty-lines", "invalidated-lines"
+    );
+    private static final Set<String> HOLOGRAM_ICON_KEYS = Set.of(
+            "enabled", "offset", "offset-y", "scale", "billboard",
+            "display-transform", "hide-when-empty", "empty-material"
+    );
+    private static final Set<String> OFFSET_KEYS = Set.of("x", "y", "z");
 
     private ChestProfileParser() {
     }
@@ -368,7 +383,200 @@ public final class ChestProfileParser {
                     : (particles.has("idle") || particles.has("open"));
         }
 
-        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open);
+        HologramSpec hologram = parseHologram(chestType, visuals.section("hologram"), titleRenderer);
+        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram);
+    }
+
+    private static HologramSpec parseHologram(
+            ChestType chestType,
+            ConfigSection holo,
+            Function<String, Component> componentRenderer
+    ) {
+        if (holo.isEmpty()) {
+            return HologramSpec.DISABLED;
+        }
+        holo.warnUnknownKeys(HOLOGRAM_KEYS);
+
+        boolean enabled = holo.getBoolean("enabled", false);
+        boolean overrideParent = false;
+        if (chestType == ChestType.LINKED_CHEST) {
+            overrideParent = holo.has("override-parent")
+                    ? holo.getBoolean("override-parent", false)
+                    : (holo.has("enabled") || holo.has("lines"));
+        }
+
+        long refreshIntervalTicks = holo.has("refresh-interval-ticks")
+                ? holo.getLong("refresh-interval-ticks", -1L, 0L, 72000L)
+                : -1L;
+
+        double offsetX = 0.0;
+        double offsetY = 1.45;
+        double offsetZ = 0.0;
+        if (holo.isSection("offset")) {
+            ConfigSection off = holo.section("offset");
+            off.warnUnknownKeys(OFFSET_KEYS);
+            offsetX = off.getDouble("x", 0.0, -16.0, 16.0);
+            offsetY = off.getDouble("y", 1.45, -16.0, 16.0);
+            offsetZ = off.getDouble("z", 0.0, -16.0, 16.0);
+        } else if (holo.has("offset")) {
+            offsetY = holo.getDouble("offset", 1.45, -16.0, 16.0);
+        }
+
+        Display.Billboard billboard = holo.getEnum("billboard", Display.Billboard.class, Display.Billboard.CENTER);
+        if (billboard == null) {
+            billboard = Display.Billboard.CENTER;
+        }
+        float textScale = (float) holo.getDouble("text-scale", 1.0, 0.05, 16.0);
+        int lineWidth = holo.getInt("line-width", 220, 16, 2048);
+        int backgroundColor = parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
+        int opacityInt = holo.getInt("text-opacity", 255, 0, 255);
+        byte textOpacity = (byte) opacityInt;
+        boolean shadow = holo.getBoolean("shadow", true);
+        boolean seeThrough = holo.getBoolean("see-through", false);
+        boolean defaultBackground = holo.getBoolean("default-background", false);
+        TextDisplay.TextAlignment alignment = holo.getEnum("alignment", TextDisplay.TextAlignment.class, TextDisplay.TextAlignment.CENTER);
+        if (alignment == null) {
+            alignment = TextDisplay.TextAlignment.CENTER;
+        }
+        float viewRange = (float) holo.getDouble("view-range", 1.0, 0.0, 64.0);
+
+        ConfigSection iconSec = holo.section("icon");
+        boolean iconEnabled = false;
+        double iconOffsetX = 0.0;
+        double iconOffsetY = 1.15;
+        double iconOffsetZ = 0.0;
+        float iconScale = 0.55f;
+        Display.Billboard iconBillboard = Display.Billboard.CENTER;
+        ItemDisplay.ItemDisplayTransform iconTransform = ItemDisplay.ItemDisplayTransform.GROUND;
+        boolean hideIconWhenEmpty = true;
+        Material emptyIconMaterial = null;
+
+        if (!iconSec.isEmpty()) {
+            iconSec.warnUnknownKeys(HOLOGRAM_ICON_KEYS);
+            iconEnabled = iconSec.getBoolean("enabled", false);
+            if (iconSec.isSection("offset")) {
+                ConfigSection iconOff = iconSec.section("offset");
+                iconOff.warnUnknownKeys(OFFSET_KEYS);
+                iconOffsetX = iconOff.getDouble("x", 0.0, -16.0, 16.0);
+                iconOffsetY = iconOff.getDouble("y", 1.15, -16.0, 16.0);
+                iconOffsetZ = iconOff.getDouble("z", 0.0, -16.0, 16.0);
+            } else if (iconSec.has("offset-y")) {
+                iconOffsetY = iconSec.getDouble("offset-y", 1.15, -16.0, 16.0);
+            } else if (iconSec.has("offset")) {
+                iconOffsetY = iconSec.getDouble("offset", 1.15, -16.0, 16.0);
+            }
+            iconScale = (float) iconSec.getDouble("scale", 0.55, 0.05, 16.0);
+            Display.Billboard parsedIconBb = iconSec.getEnum("billboard", Display.Billboard.class, Display.Billboard.CENTER);
+            if (parsedIconBb != null) {
+                iconBillboard = parsedIconBb;
+            }
+            ItemDisplay.ItemDisplayTransform parsedTransform = iconSec.getEnum(
+                    "display-transform",
+                    ItemDisplay.ItemDisplayTransform.class,
+                    ItemDisplay.ItemDisplayTransform.GROUND
+            );
+            if (parsedTransform != null) {
+                iconTransform = parsedTransform;
+            }
+            hideIconWhenEmpty = iconSec.getBoolean("hide-when-empty", true);
+            if (iconSec.has("empty-material")) {
+                Material mat = iconSec.decode("empty-material", Material.class, null);
+                if (mat != null && (Bukkit.getServer() == null || mat.isItem())) {
+                    emptyIconMaterial = mat;
+                } else {
+                    iconSec.diagnostics().warn(
+                            iconSec.source(),
+                            iconSec.fullPath("empty-material"),
+                            "Invalid item material for hologram.icon.empty-material."
+                    );
+                }
+            }
+        }
+
+        List<String> lines = holo.getStringList("lines");
+        List<String> emptyLines = holo.getStringList("empty-lines");
+        List<String> invalidatedLines = holo.getStringList("invalidated-lines");
+
+        return HologramSpec.compile(
+                enabled,
+                overrideParent,
+                refreshIntervalTicks,
+                offsetX,
+                offsetY,
+                offsetZ,
+                billboard,
+                textScale,
+                lineWidth,
+                backgroundColor,
+                textOpacity,
+                shadow,
+                seeThrough,
+                defaultBackground,
+                alignment,
+                viewRange,
+                iconEnabled,
+                iconOffsetX,
+                iconOffsetY,
+                iconOffsetZ,
+                iconScale,
+                iconBillboard,
+                iconTransform,
+                hideIconWhenEmpty,
+                emptyIconMaterial,
+                lines,
+                emptyLines,
+                invalidatedLines,
+                componentRenderer
+        );
+    }
+
+    private static int parseArgbColor(ConfigSection section, String key, int defaultValue) {
+        if (!section.has(key)) {
+            return defaultValue;
+        }
+        String raw = section.getString(key, null);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.equalsIgnoreCase("transparent") || trimmed.equalsIgnoreCase("none")) {
+            return 0;
+        }
+        if (trimmed.equalsIgnoreCase("default")) {
+            return HologramSpec.DEFAULT_BACKGROUND_COLOR;
+        }
+        String hex = trimmed;
+        if (hex.startsWith("#")) {
+            hex = hex.substring(1);
+        } else if (hex.startsWith("0x") || hex.startsWith("0X")) {
+            hex = hex.substring(2);
+        } else {
+            try {
+                return Integer.parseInt(trimmed);
+            } catch (NumberFormatException ignored) {
+                section.diagnostics().warn(
+                        section.source(),
+                        section.fullPath(key),
+                        "Invalid ARGB color '" + raw + "'; expected #AARRGGBB, #RRGGBB, 'transparent', or integer."
+                );
+                return defaultValue;
+            }
+        }
+        try {
+            if (hex.length() == 6) {
+                return 0xFF000000 | Integer.parseUnsignedInt(hex, 16);
+            }
+            if (hex.length() == 8) {
+                return Integer.parseUnsignedInt(hex, 16);
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        section.diagnostics().warn(
+                section.source(),
+                section.fullPath(key),
+                "Invalid hex color '" + raw + "'; expected #AARRGGBB or #RRGGBB."
+        );
+        return defaultValue;
     }
 
     private static @Nullable String extractCraftEngineId(@Nullable String raw) {

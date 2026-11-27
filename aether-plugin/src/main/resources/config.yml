@@ -42,10 +42,25 @@ settings:
   stacker-provider: AUTO
   # 是否在售卖播报中包含逐项售出物品明细
   detailed-sell-notifier: true
+  # 是否允许在任意特殊箱子的六个邻格（上、下、前、后、左、右）内再放置特殊箱子
+  # true = 允许紧邻摆放（仍会自动阻止水平箱子合并为大箱子）；false = 禁止在已有特殊箱子邻格再放置特殊箱子
+  allow-adjacent-special-chests: true
 
 # CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）
 craftengine:
   enabled: true
+
+# PacketEvents 软依赖发包全息配置（未安装 PacketEvents 时自动禁用，零额外运行开销）
+hologram:
+  enabled: true
+  # 统一可见距离（单位：方块；所有箱子共用此范围，玩家进入该范围内才创建并显示全息）
+  view-distance: 24.0
+  # 玩家视野追踪扫描间隔（单位：tick，默认 10 ticks = 0.5 秒）
+  scan-interval-ticks: 10
+  # 箱子模板未单独配置 refresh-interval-ticks 时的默认刷新周期（单位：tick，默认 20 ticks = 1 秒）
+  default-refresh-interval-ticks: 20
+  # 售卖箱最近销售额统计窗口（单位：秒，默认 600 秒 = 10 分钟）
+  sales-window-seconds: 600
 
 # 无限存储单元 5 格漏斗界面显示配置（支持 MiniMessage 与占位符）
 storage-unit-gui:

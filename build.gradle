@@ -11,6 +11,7 @@ allprojects {
         mavenCentral()
         maven { url = 'https://repo.papermc.io/repository/maven-public/' }
         maven { url = 'https://repo.momirealms.net/releases/' }
+        maven { url = 'https://repo.codemc.io/repository/maven-releases/' }
         mavenLocal {
             content {
                 includeModule('dev.rosewood', 'rosestacker')

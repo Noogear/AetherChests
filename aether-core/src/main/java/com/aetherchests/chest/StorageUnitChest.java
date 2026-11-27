@@ -180,6 +180,22 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return stateRef.get().version();
     }
 
+    public record HologramView(
+            ItemStack storedTemplate,
+            BigInteger amount,
+            BigInteger maxAmount,
+            long version
+    ) {
+        public boolean isEmpty() {
+            return amount.signum() <= 0 || storedTemplate.isEmpty();
+        }
+    }
+
+    public HologramView captureHologramView() {
+        StorageState s = stateRef.get();
+        return new HologramView(s.storedItem(), s.amount(), s.maxAmount(), s.version());
+    }
+
     public record StorageSnapshot(
             ItemStack storedItem,
             BigInteger amount,
@@ -541,7 +557,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return plugin.getMessageService().deserialize(titleMiniMessage, resolver);
     }
 
-    private static Component resolveItemName(org.bukkit.inventory.ItemStack stack) {
+    public static Component resolveItemName(org.bukkit.inventory.ItemStack stack) {
         if (stack.hasItemMeta() && stack.getItemMeta().hasDisplayName()) {
             Component custom = stack.getItemMeta().displayName();
             if (custom != null) {
@@ -551,7 +567,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return Component.translatable(stack.translationKey());
     }
 
-    private static String formatMaxAmount(AetherChestsPlugin plugin, BigInteger max) {
+    public static String formatMaxAmount(AetherChestsPlugin plugin, BigInteger max) {
         if (max.signum() <= 0) {
             return "无限制";
         }

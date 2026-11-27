@@ -11,6 +11,7 @@ import com.aetherchests.platform.SuctionBounds;
 import com.aetherchests.storage.ChestSnapshot;
 import com.aetherchests.util.BlockPosKey;
 import com.aetherchests.util.ChunkKey;
+import com.aetherchests.service.SlidingSalesTracker;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameEvent;
@@ -25,6 +26,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -65,6 +67,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     protected volatile @Nullable SuctionBounds suctionBounds;
     private volatile @Nullable Object cachedNativeAabb;
     private volatile boolean customCarrier = false;
+    private volatile @Nullable SlidingSalesTracker salesTracker;
 
     protected AbstractAetherChest(
             AetherChestsPlugin plugin,
@@ -177,6 +180,45 @@ public abstract class AbstractAetherChest implements AetherChest {
 
     public ChestProfile getVisualParticleProfile() {
         return this.profile;
+    }
+
+    public ChestProfile getVisualHologramProfile() {
+        return this.profile;
+    }
+
+    public SlidingSalesTracker getOrCreateSalesTracker() {
+        SlidingSalesTracker current = this.salesTracker;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (this.salesTracker == null) {
+                this.salesTracker = new SlidingSalesTracker();
+            }
+            return this.salesTracker;
+        }
+    }
+
+    public void recordRecentSale(int soldItems, BigDecimal revenue) {
+        if (plugin == null || !plugin.getHologramService().isActive() || soldItems <= 0 || revenue == null || revenue.signum() <= 0) {
+            return;
+        }
+        getOrCreateSalesTracker().record(
+                System.currentTimeMillis(),
+                plugin.getPluginConfig().getHologramConfig().salesWindowMillis(),
+                soldItems,
+                revenue
+        );
+    }
+
+    public void queryRecentSales(long nowMs, long windowMillis, long[] out) {
+        SlidingSalesTracker tracker = this.salesTracker;
+        if (tracker == null) {
+            out[0] = 0L;
+            out[1] = 0L;
+            return;
+        }
+        tracker.queryWindow(nowMs, windowMillis, out);
     }
 
     public boolean isLinkedInvalidated() {
@@ -293,7 +335,10 @@ public abstract class AbstractAetherChest implements AetherChest {
         invalidateSuctionAabbCache();
         invalidateCapacityCache();
         onProfileUpdated(newProfile);
-        plugin.getChestManager().syncChestTicker(this);
+        if (plugin != null) {
+            plugin.getChestManager().syncChestTicker(this);
+            plugin.getHologramService().onChestProfileUpdated(this);
+        }
     }
 
     public void invalidateCapacityCache() {

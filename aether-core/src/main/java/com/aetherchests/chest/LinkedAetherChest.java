@@ -132,6 +132,9 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         invalidateSuctionAabbCache();
         cancelTickTask();
         markDirty();
+        if (plugin != null) {
+            plugin.getHologramService().onChestProfileUpdated(this);
+        }
     }
 
     public void markPendingDestroy() {
@@ -142,6 +145,9 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         invalidateSuctionAabbCache();
         cancelTickTask();
         markDirty();
+        if (plugin != null) {
+            plugin.getHologramService().onChestRemoved(this.position);
+        }
     }
 
     @Override
@@ -178,6 +184,15 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     @Override
     public ChestProfile getVisualParticleProfile() {
         if (this.profile.visuals().overrideParentParticles()) {
+            return this.profile;
+        }
+        AbstractAetherChest backing = resolveBackingChest();
+        return backing != this ? backing.getProfile() : this.profile;
+    }
+
+    @Override
+    public ChestProfile getVisualHologramProfile() {
+        if (this.profile.visuals().hologram().overrideParent()) {
             return this.profile;
         }
         AbstractAetherChest backing = resolveBackingChest();

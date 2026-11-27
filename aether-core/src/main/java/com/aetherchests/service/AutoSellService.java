@@ -132,6 +132,7 @@ public final class AutoSellService {
 
                 if (deposited) {
                     plugin.getSellNotifierService().recordSale(backing.getPlacer(), stack, consumed, finalPrice);
+                    backing.recordRecentSale(consumed, finalPrice);
                 } else {
                     ItemStack rollback = stack.clone();
                     rollback.setAmount(consumed);

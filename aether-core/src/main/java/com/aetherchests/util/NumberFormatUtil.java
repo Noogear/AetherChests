@@ -38,4 +38,29 @@ public final class NumberFormatUtil {
         DecimalFormat df = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.US));
         return df.format(decimal.setScale(2, RoundingMode.DOWN)) + SUFFIXES[index];
     }
+
+    public static String formatMoney(BigDecimal value, boolean compact) {
+        if (value == null || value.signum() <= 0) {
+            return "0";
+        }
+        if (compact && value.compareTo(BigDecimal.valueOf(1_000)) >= 0) {
+            return formatCompact(value.toBigInteger());
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        return normalized.scale() <= 0
+                ? normalized.toPlainString()
+                : normalized.setScale(Math.min(2, normalized.scale()), RoundingMode.HALF_UP).toPlainString();
+    }
+
+    public static String formatExactMoney(BigDecimal value) {
+        if (value == null || value.signum() <= 0) {
+            return "0";
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        if (normalized.scale() <= 0) {
+            return formatExact(normalized.toBigInteger());
+        }
+        DecimalFormat df = new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US));
+        return df.format(normalized.setScale(Math.min(2, normalized.scale()), RoundingMode.HALF_UP));
+    }
 }

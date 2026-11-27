@@ -50,6 +50,9 @@ public final class BlockListener implements Listener {
     private static final BlockFace[] HORIZONTAL_FACES = {
             BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
     };
+    private static final BlockFace[] ALL_SIX_FACES = {
+            BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
+    };
 
     private final AetherChestsPlugin plugin;
     private final ThreadLocal<Boolean> placingSynthetically = ThreadLocal.withInitial(() -> false);
@@ -67,6 +70,24 @@ public final class BlockListener implements Listener {
         return false;
     }
 
+    public static boolean hasSpecialChestNeighbor(AetherChestsPlugin plugin, Block center) {
+        for (BlockFace face : ALL_SIX_FACES) {
+            Block relative = center.getRelative(face);
+            if (plugin.getChestManager().hasChestAt(relative.getLocation())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void notifyAdjacentSpecialChestBlocked(AetherChestsPlugin plugin, Player player) {
+        plugin.getMessageService().sendWithFallback(
+                player,
+                "adjacent-special-chest-blocked",
+                "<prefix><red>不允许在特殊箱子的相邻六格（上下前后左右）内再放置特殊箱子。"
+        );
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onChestPlaceAdjacentCheck(BlockPlaceEvent event) {
         if (placingSynthetically.get()) {
@@ -74,6 +95,13 @@ public final class BlockListener implements Listener {
         }
         Block placed = event.getBlockPlaced();
         ChestProfile profile = plugin.getChestManager().resolveProfileFromItem(event.getItemInHand());
+        if (profile != null
+                && !plugin.getPluginConfig().isAllowAdjacentSpecialChests()
+                && hasSpecialChestNeighbor(plugin, placed)) {
+            event.setCancelled(true);
+            notifyAdjacentSpecialChestBlocked(plugin, event.getPlayer());
+            return;
+        }
 
         Material effectivePlacedType = placed.getType();
         if (profile != null) {
@@ -249,6 +277,12 @@ public final class BlockListener implements Listener {
         ChestManager.ResolvedBlockAppearance appearance =
                 plugin.getChestManager().resolvePlacementBlockAppearance(profile, parent);
         boolean useCustomBlock = appearance.isCustomBlock() && plugin.getCarrierBridge().isAvailable();
+
+        if (!plugin.getPluginConfig().isAllowAdjacentSpecialChests()
+                && hasSpecialChestNeighbor(plugin, targetBlock)) {
+            notifyAdjacentSpecialChestBlocked(plugin, player);
+            return;
+        }
 
         if (!useCustomBlock && ItemUtil.isDoubleChestMaterial(appearance.vanillaMaterial())
                 && hasDoubleChestNeighbor(targetBlock)) {

@@ -162,6 +162,7 @@ public final class AetherCommands {
         }
         sendInfoLine(sender, "自动吸取", suctionDesc);
         sendInfoLine(sender, "粒子特效数量", String.valueOf(profile.visuals().idleParticles().size()));
+        sendInfoLine(sender, "全息显示", profile.visuals().hologram().enabled() ? "开启" : "关闭");
         sendInfoLine(sender, "售卖模式 (接口)", profile.sell().enabled() ? "开启 (x" + profile.sell().multiplier() + ")" : "关闭");
         sendInfoLine(sender, "破坏自动拾取", String.valueOf(profile.interaction().autoCollect()));
         plugin.getMessageService().send(sender, "info-footer");
@@ -195,6 +196,7 @@ public final class AetherCommands {
         plugin.getChestManager().reloadProfiles();
         plugin.getChestManager().startAutoSaveTask();
         plugin.getSellNotifierService().start();
+        plugin.getHologramService().reload();
         if (Bukkit.getPluginManager().isPluginEnabled("CraftEngine")
                 && plugin.getCarrierBridge().isAvailable() != plugin.getPluginConfig().isCraftEngineEnabled()) {
             plugin.getLogger().warning("craftengine.enabled in config.yml changed; please restart the server for CraftEngine registration to take effect.");
