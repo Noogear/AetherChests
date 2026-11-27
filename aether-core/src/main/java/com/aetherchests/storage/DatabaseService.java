@@ -108,6 +108,7 @@ public final class DatabaseService {
                         chunk_x INTEGER NOT NULL,
                         chunk_z INTEGER NOT NULL,
                         placer TEXT NOT NULL,
+                        placer_name TEXT,
                         profile_id TEXT NOT NULL,
                         chest_type TEXT NOT NULL,
                         pages_data BLOB,
@@ -127,6 +128,7 @@ public final class DatabaseService {
                         chunk_x INT NOT NULL,
                         chunk_z INT NOT NULL,
                         placer VARCHAR(36) NOT NULL,
+                        placer_name VARCHAR(32),
                         profile_id VARCHAR(64) NOT NULL,
                         chest_type VARCHAR(32) NOT NULL,
                         pages_data LONGBLOB,
@@ -146,15 +148,20 @@ public final class DatabaseService {
             if (databaseType == PluginConfig.DatabaseType.SQLITE) {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_" + tableName + "_chunk ON " + tableName + " (world, chunk_x, chunk_z);");
             }
-            ensureLinkedColumns(cw.connection(), st);
+            ensureAdditionalColumns(cw.connection(), st);
         }
     }
 
-    private void ensureLinkedColumns(Connection conn, Statement st) throws SQLException {
+    private void ensureAdditionalColumns(Connection conn, Statement st) throws SQLException {
         DatabaseMetaData meta = conn.getMetaData();
         String catalog = conn.getCatalog();
+        boolean hasPlacerName = hasColumn(meta, catalog, "placer_name");
         boolean hasParent = hasColumn(meta, catalog, "linked_parent");
         boolean hasState = hasColumn(meta, catalog, "linked_state");
+        if (!hasPlacerName) {
+            String colDef = databaseType == PluginConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(32)";
+            st.execute("ALTER TABLE " + tableName + " ADD COLUMN placer_name " + colDef + ";");
+        }
         if (!hasParent) {
             String colDef = databaseType == PluginConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(191)";
             st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_parent " + colDef + ";");
@@ -182,7 +189,7 @@ public final class DatabaseService {
         Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> byChunk = new ConcurrentHashMap<>();
         List<String> invalidLocations = new ArrayList<>();
 
-        String sql = "SELECT location, placer, profile_id, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state FROM " + tableName;
+        String sql = "SELECT location, placer, placer_name, profile_id, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state FROM " + tableName;
         try (ConnectionWrapper cw = borrowConnection();
              PreparedStatement ps = cw.connection().prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -209,6 +216,7 @@ public final class DatabaseService {
                 }
 
                 UUID placer = UUID.fromString(rs.getString("placer"));
+                String placerName = rs.getString("placer_name");
                 byte[] pagesData = rs.getBytes("pages_data");
                 byte[] storageItem = rs.getBytes("storage_item");
                 BigInteger storageAmount = parseBigInt(rs.getString("storage_amount"), BigInteger.ZERO);
@@ -218,7 +226,7 @@ public final class DatabaseService {
                 LinkState linkState = LinkState.fromOrdinal(rs.getInt("linked_state"));
 
                 UnloadedChestData data = new UnloadedChestData(
-                        pos, placer, profile, pagesData, storageItem, storageAmount, storageMax, linkedParent, linkState
+                        pos, placer, placerName, profile, pagesData, storageItem, storageAmount, storageMax, linkedParent, linkState
                 );
                 byChunk.computeIfAbsent(pos.toChunkKey(), k -> new ConcurrentHashMap<>()).put(pos, data);
             }
@@ -255,14 +263,16 @@ public final class DatabaseService {
             return;
         }
         String sql = databaseType == PluginConfig.DatabaseType.SQLITE
-                ? "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                ? "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, placer_name, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(location) DO UPDATE SET "
+                + "placer=excluded.placer, placer_name=excluded.placer_name, "
                 + "profile_id=excluded.profile_id, chest_type=excluded.chest_type, pages_data=excluded.pages_data, "
                 + "storage_item=excluded.storage_item, storage_amount=excluded.storage_amount, storage_max_amount=excluded.storage_max_amount, linked_parent=excluded.linked_parent, linked_state=excluded.linked_state, updated_at=excluded.updated_at;"
-                : "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                : "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, placer_name, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE "
+                + "placer=VALUES(placer), placer_name=VALUES(placer_name), "
                 + "profile_id=VALUES(profile_id), chest_type=VALUES(chest_type), pages_data=VALUES(pages_data), "
                 + "storage_item=VALUES(storage_item), storage_amount=VALUES(storage_amount), storage_max_amount=VALUES(storage_max_amount), linked_parent=VALUES(linked_parent), linked_state=VALUES(linked_state), updated_at=VALUES(updated_at);";
 
@@ -280,15 +290,16 @@ public final class DatabaseService {
                     ps.setInt(3, chunk.chunkX());
                     ps.setInt(4, chunk.chunkZ());
                     ps.setString(5, s.placerUuid());
-                    ps.setString(6, s.profileId());
-                    ps.setString(7, s.chestType().name());
-                    ps.setBytes(8, s.pagesData());
-                    ps.setBytes(9, s.storageItemData());
-                    ps.setString(10, s.storageAmount());
-                    ps.setString(11, s.storageMaxAmount());
-                    ps.setString(12, s.linkedParent() == null ? null : s.linkedParent().serialize());
-                    ps.setInt(13, s.linkState() == null ? 0 : s.linkState().ordinal());
-                    ps.setLong(14, now);
+                    ps.setString(6, s.placerName());
+                    ps.setString(7, s.profileId());
+                    ps.setString(8, s.chestType().name());
+                    ps.setBytes(9, s.pagesData());
+                    ps.setBytes(10, s.storageItemData());
+                    ps.setString(11, s.storageAmount());
+                    ps.setString(12, s.storageMaxAmount());
+                    ps.setString(13, s.linkedParent() == null ? null : s.linkedParent().serialize());
+                    ps.setInt(14, s.linkState() == null ? 0 : s.linkState().ordinal());
+                    ps.setLong(15, now);
                     ps.addBatch();
                 }
                 ps.executeBatch();

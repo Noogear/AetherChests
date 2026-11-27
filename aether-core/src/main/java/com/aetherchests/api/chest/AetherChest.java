@@ -5,6 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.UUID;
@@ -14,7 +15,16 @@ import java.util.UUID;
  */
 public interface AetherChest {
 
+    String UNKNOWN_OWNER_NAME = "未知";
+
     UUID getPlacer();
+
+    @Nullable String getPlacerName();
+
+    default String getOwnerName() {
+        String name = getPlacerName();
+        return name != null && !name.isBlank() ? name : UNKNOWN_OWNER_NAME;
+    }
 
     Location getLocation();
 

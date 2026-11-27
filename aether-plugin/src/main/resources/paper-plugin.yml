@@ -43,3 +43,9 @@ permissions:
   aetherchests.save:
     description: Manually flush dirty chests to database
     default: op
+  aetherchests.bypass.owner:
+    description: Bypass linked chest owner checks
+    default: false
+  aetherchests.bypass.protection:
+    description: Bypass territory/skyblock protection probes in AetherChests
+    default: false

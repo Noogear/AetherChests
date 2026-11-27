@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 public record ChestSnapshot(
         BlockPosKey position,
         String placerUuid,
+        @Nullable String placerName,
         String profileId,
         ChestType chestType,
         byte[] pagesData,

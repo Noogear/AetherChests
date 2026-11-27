@@ -23,7 +23,7 @@ chests:
         # material: BARREL
         # material: 'craftengine:my_pack:linked_chest_block'
     visuals:
-      # 打开链接箱时显示的容器标题（支持 {page}、{pages}、{parent_name} 等占位符）
+      # 打开链接箱时显示的容器标题（支持 {page}、{pages}、{parent_name}、{owner}、{parent_owner}、{placer} 等占位符）
       title: '<gradient:#a855f7:#ec4899><bold>链接箱</bold></gradient>'
       particles:
         # true = 使用下方粒子覆盖父箱（即使列表为空也生效，可用于静音关闭父箱粒子）；false = 继承父箱粒子

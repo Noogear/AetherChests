@@ -30,6 +30,7 @@ chests:
       allow-input: true
       allow-output: true
     visuals:
+      # 支持 {owner}、{placer}、{amount_exact}、{amount_formatted}、{max_amount}、{item_name} 等占位符
       title: '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
       particles:
         idle:

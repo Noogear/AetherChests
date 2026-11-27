@@ -273,7 +273,14 @@ public final class PluginConfig {
         if (linked.isEmpty()) {
             return LinkedChestConfig.DEFAULT;
         }
-        linked.warnUnknownKeys(Set.of("on-parent-break", "bound-item-name", "bound-item-lore"));
+        linked.warnUnknownKeys(Set.of(
+                "on-parent-break",
+                "bound-item-name",
+                "bound-item-lore",
+                "owner-only-bind",
+                "require-parent-container-permission",
+                "owner-only-place"
+        ));
         LinkedChestBreakAction action = linked.getEnum(
                 "on-parent-break",
                 LinkedChestBreakAction.class,
@@ -286,7 +293,17 @@ public final class PluginConfig {
         List<String> boundLore = linked.has("bound-item-lore")
                 ? linked.getStringList("bound-item-lore")
                 : LinkedChestConfig.DEFAULT.boundItemLore();
-        return new LinkedChestConfig(action, boundName, boundLore);
+        boolean ownerOnlyBind = linked.getBoolean("owner-only-bind", true);
+        boolean requireParentContainerPermission = linked.getBoolean("require-parent-container-permission", true);
+        boolean ownerOnlyPlace = linked.getBoolean("owner-only-place", true);
+        return new LinkedChestConfig(
+                action,
+                boundName,
+                boundLore,
+                ownerOnlyBind,
+                requireParentContainerPermission,
+                ownerOnlyPlace
+        );
     }
 
     private void loadPrices(ConfigSection prices) {
@@ -462,16 +479,31 @@ public final class PluginConfig {
     public record LinkedChestConfig(
             LinkedChestBreakAction onParentBreak,
             String boundItemName,
-            List<String> boundItemLore
+            List<String> boundItemLore,
+            boolean ownerOnlyBind,
+            boolean requireParentContainerPermission,
+            boolean ownerOnlyPlace
     ) {
+        public LinkedChestConfig(
+                LinkedChestBreakAction onParentBreak,
+                String boundItemName,
+                List<String> boundItemLore
+        ) {
+            this(onParentBreak, boundItemName, boundItemLore, true, true, true);
+        }
+
         public static final LinkedChestConfig DEFAULT = new LinkedChestConfig(
                 LinkedChestBreakAction.INVALIDATE,
                 "<gradient:#a855f7:#ec4899><bold>链接箱</bold></gradient> <dark_gray>(<green>已绑定</green>)",
                 List.of(
                         "<gray>父箱类型: <white>{parent_name}",
+                        "<gray>父箱主人: <aqua>{owner}",
                         "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})",
                         "<gray>放置后将完全共享父箱的外观、功能与存储"
-                )
+                ),
+                true,
+                true,
+                true
         );
     }
 

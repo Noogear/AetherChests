@@ -47,10 +47,11 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     public RegularAetherChest(
             AetherChestsPlugin plugin,
             UUID placer,
+            @Nullable String placerName,
             BlockPosKey position,
             ChestProfile profile
     ) {
-        super(plugin, placer, position, profile);
+        super(plugin, placer, placerName, position, profile);
         initDefaultPages(profile);
     }
 
@@ -88,11 +89,26 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     }
 
     private Component renderPageTitle(ChestProfile profile, int pageIndex, int totalPages) {
+        String raw = profile.visuals().titleMiniMessage();
+        if (plugin == null || (!hasPageOrParentPlaceholders(raw) && !hasOwnerPlaceholders(raw))) {
+            return profile.visuals().titleComponent();
+        }
+        String ownerName = resolveOwnerDisplayName();
         return plugin.getMessageService().deserialize(
-                profile.visuals().titleMiniMessage(),
+                raw,
                 Placeholder.unparsed("page", String.valueOf(pageIndex + 1)),
-                Placeholder.unparsed("pages", String.valueOf(totalPages))
+                Placeholder.unparsed("pages", String.valueOf(totalPages)),
+                Placeholder.unparsed("owner", ownerName),
+                Placeholder.unparsed("placer", ownerName)
         );
+    }
+
+    private void refreshPageTitles(ChestProfile targetProfile) {
+        List<PageContainer> currentPages = this.pages;
+        int total = currentPages.size();
+        for (int i = 0; i < total; i++) {
+            currentPages.get(i).setTitle(renderPageTitle(targetProfile, i, total));
+        }
     }
 
     public void loadFromUnloaded(UnloadedChestData data) {
@@ -117,10 +133,13 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     @Override
     protected void onProfileUpdated(ChestProfile newProfile) {
         invalidateCapacityCache();
-        List<PageContainer> currentPages = this.pages;
-        int total = currentPages.size();
-        for (int i = 0; i < total; i++) {
-            currentPages.get(i).setTitle(renderPageTitle(newProfile, i, total));
+        refreshPageTitles(newProfile);
+    }
+
+    @Override
+    protected void onOwnerUpdated() {
+        if (hasOwnerPlaceholders(this.profile.visuals().titleMiniMessage())) {
+            refreshPageTitles(this.profile);
         }
     }
 
@@ -192,6 +211,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         if (page < 0 || page >= currentPages.size()) {
             return;
         }
+        refreshOwnerIfMatches(player);
         markPageSwitching(player.getUniqueId());
         plugin.getNmsBridge().openPage(player, currentPages.get(page));
         handlePlayerOpen(player);
@@ -323,7 +343,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         List<PageContainer> currentPages = this.pages;
         return page >= 0 && page < currentPages.size()
                 ? currentPages.get(page).getTitle()
-                : profile.visuals().titleComponent();
+                : renderPageTitle(profile, 0, Math.max(1, currentPages.size()));
     }
 
     @Override
@@ -473,6 +493,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         return new ChestSnapshot(
                 position,
                 placer.toString(),
+                placerName,
                 profile.id(),
                 ChestType.CHEST,
                 serialized,

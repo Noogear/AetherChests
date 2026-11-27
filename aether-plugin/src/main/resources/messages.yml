@@ -29,6 +29,8 @@ linked-chest-unbound: '<prefix><red>该链接箱尚未绑定父箱！请手持�
 linked-chest-bound: '<prefix><green>已将链接箱绑定至 <white>{parent}</white> <gray>({world}: {x}, {y}, {z})</gray>。'
 linked-chest-parent-missing: '<prefix><red>目标父箱不存在或已被破坏，无法链接或放置！'
 linked-chest-invalidated: '<prefix><red>该链接箱所关联的父箱已被破坏，链接已失效。'
+linked-chest-not-owner: '<prefix><red>只有父箱主人 <white>{owner}</white> 才能绑定或放置此链接箱。'
+protection-no-permission: '<prefix><red>你在此领地或空岛没有权限操作该箱子。'
 
 sell-notify-header: '<dark_gray>────── <gradient:#ec4899:#f472b6><bold>自动售卖箱收益汇总</bold></gradient> <dark_gray>──────'
 sell-notify-line: '<gray>- <white>{item}</white> <gray>x<yellow>{amount}</yellow> → <green>+{price}</green>'

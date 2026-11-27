@@ -27,6 +27,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -48,7 +49,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ChestManager {
 
-    private static final UUID UNKNOWN_PLACER = new UUID(0L, 0L);
     private static final int ACTIVATION_STRIPE_COUNT = 64;
 
     private final AetherChestsPlugin plugin;
@@ -187,7 +187,8 @@ public final class ChestManager {
     public ItemStack createBoundLinkedChestItem(
             ChestProfile linkedProfile,
             BlockPosKey parentPos,
-            ChestProfile parentProfile
+            ChestProfile parentProfile,
+            @Nullable String parentOwnerName
     ) {
         ItemStack base = null;
         if (linkedProfile.carrier().inheritParentItem()) {
@@ -204,8 +205,13 @@ public final class ChestManager {
         }
 
         PluginConfig.LinkedChestConfig cfg = plugin.getPluginConfig().getLinkedChestConfig();
+        String ownerText = (parentOwnerName != null && !parentOwnerName.isBlank())
+                ? parentOwnerName
+                : AbstractAetherChest.UNKNOWN_OWNER_NAME;
         TagResolver resolver = TagResolver.builder()
                 .resolver(Placeholder.component("parent_name", parentProfile.displayName()))
+                .resolver(Placeholder.unparsed("owner", ownerText))
+                .resolver(Placeholder.unparsed("parent_owner", ownerText))
                 .resolver(Placeholder.unparsed("world", parentPos.worldName()))
                 .resolver(Placeholder.unparsed("x", String.valueOf(parentPos.x())))
                 .resolver(Placeholder.unparsed("y", String.valueOf(parentPos.y())))
@@ -229,6 +235,25 @@ public final class ChestManager {
             pdc.set(ChestProfile.LINKED_PARENT_KEY, PersistentDataType.STRING, parentPos.serialize());
         });
         return base;
+    }
+
+    public boolean validateLinkedChestPlacement(Player player, @Nullable AbstractAetherChest parent) {
+        if (parent == null || parent.isRemoved() || parent instanceof LinkedAetherChest) {
+            plugin.getMessageService().send(player, "linked-chest-parent-missing");
+            return false;
+        }
+        parent.refreshOwnerIfMatches(player);
+        if (plugin.getPluginConfig().getLinkedChestConfig().ownerOnlyPlace()
+                && !player.hasPermission("aetherchests.bypass.owner")
+                && !parent.isOwnedBy(player.getUniqueId())) {
+            plugin.getMessageService().send(
+                    player,
+                    "linked-chest-not-owner",
+                    Placeholder.unparsed("owner", parent.resolveOwnerDisplayName())
+            );
+            return false;
+        }
+        return true;
     }
 
     public @Nullable BlockPosKey resolveLinkedParentFromItem(@Nullable ItemStack itemStack) {
@@ -363,6 +388,7 @@ public final class ChestManager {
 
     public LinkedAetherChest createAndPlaceLinkedChest(
             UUID placer,
+            @Nullable String placerName,
             Location location,
             ChestProfile linkedProfile,
             BlockPosKey parentPos,
@@ -372,7 +398,7 @@ public final class ChestManager {
             boolean blockAlreadyPlaced
     ) {
         BlockPosKey pos = BlockPosKey.of(location);
-        LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, pos, linkedProfile);
+        LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, placerName, pos, linkedProfile);
         linked.bindToParent(parentPos, parent);
         registerActiveChest(linked);
         registerLinkedChild(parentPos, pos);
@@ -386,13 +412,14 @@ public final class ChestManager {
 
     public LinkedAetherChest createAndPlaceLinkedCustomChest(
             UUID placer,
+            @Nullable String placerName,
             Location location,
             ChestProfile linkedProfile,
             BlockPosKey parentPos,
             AbstractAetherChest parent
     ) {
         BlockPosKey pos = BlockPosKey.of(location);
-        LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, pos, linkedProfile);
+        LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, placerName, pos, linkedProfile);
         linked.bindToParent(parentPos, parent);
         linked.setCustomCarrier(true);
         registerActiveChest(linked);
@@ -413,12 +440,9 @@ public final class ChestManager {
         return id == null ? null : plugin.getPluginConfig().getProfile(id);
     }
 
-    public AbstractAetherChest createAndPlaceChest(UUID placer, Location location, ChestProfile profile) {
-        return createAndPlaceChest(placer, location, profile, 0.0f, 0.0f, false);
-    }
-
     public AbstractAetherChest createAndPlaceChest(
             UUID placer,
+            @Nullable String placerName,
             Location location,
             ChestProfile profile,
             float playerYaw,
@@ -426,7 +450,7 @@ public final class ChestManager {
             boolean blockAlreadyPlaced
     ) {
         BlockPosKey pos = BlockPosKey.of(location);
-        AbstractAetherChest chest = instantiateChest(placer, pos, profile);
+        AbstractAetherChest chest = instantiateChest(placer, placerName, pos, profile);
         registerActiveChest(chest);
         chest.markDirty();
         databaseService.saveBatchAsync(List.of(chest.createSnapshot()));
@@ -486,6 +510,7 @@ public final class ChestManager {
 
     public AbstractAetherChest ensureCraftEngineChest(
             UUID placer,
+            @Nullable String placerName,
             Location location,
             ChestProfile profile,
             boolean overrideWithItemProfile
@@ -527,8 +552,14 @@ public final class ChestManager {
                 return null;
             }
             existing.setCustomCarrier(true);
-            if (!UNKNOWN_PLACER.equals(placer) && UNKNOWN_PLACER.equals(existing.getPlacer())) {
-                existing.setPlacer(placer);
+            if (!AbstractAetherChest.UNKNOWN_PLACER.equals(placer)
+                    && AbstractAetherChest.UNKNOWN_PLACER.equals(existing.getPlacer())) {
+                existing.setPlacer(placer, placerName);
+                existing.markDirty();
+            } else if (placer != null && existing.isOwnedBy(placer)
+                    && placerName != null && !placerName.isBlank()
+                    && !placerName.equals(existing.getPlacerName())) {
+                existing.setPlacer(placer, placerName);
                 existing.markDirty();
             }
             if (overrideWithItemProfile && !existing.getProfile().id().equalsIgnoreCase(profile.id())) {
@@ -551,7 +582,7 @@ public final class ChestManager {
         if (profile.chestType() == ChestType.LINKED_CHEST) {
             return null;
         }
-        AbstractAetherChest created = instantiateChest(placer, pos, profile);
+        AbstractAetherChest created = instantiateChest(placer, placerName, pos, profile);
         created.setCustomCarrier(true);
         registerActiveChest(created);
         created.markDirty();
@@ -1143,6 +1174,7 @@ public final class ChestManager {
         return new ChestSnapshot(
                 data.position(),
                 data.placer().toString(),
+                data.placerName(),
                 data.profile().id(),
                 ChestType.LINKED_CHEST,
                 new byte[0],
@@ -1305,7 +1337,7 @@ public final class ChestManager {
     }
 
     private AbstractAetherChest instantiateAndLoad(UnloadedChestData data) {
-        AbstractAetherChest chest = instantiateChest(data.placer(), data.position(), data.profile());
+        AbstractAetherChest chest = instantiateChest(data.placer(), data.placerName(), data.position(), data.profile());
         if (chest instanceof RegularAetherChest regular) {
             regular.loadFromUnloaded(data);
         } else if (chest instanceof StorageUnitChest storage) {
@@ -1313,14 +1345,24 @@ public final class ChestManager {
         } else if (chest instanceof LinkedAetherChest linked) {
             linked.loadFromUnloaded(data);
         }
+        if ((data.placerName() == null || data.placerName().isBlank())
+                && chest.getPlacerName() != null
+                && !chest.getPlacerName().isBlank()) {
+            chest.markDirty();
+        }
         return chest;
     }
 
-    private AbstractAetherChest instantiateChest(UUID placer, BlockPosKey pos, ChestProfile profile) {
+    private AbstractAetherChest instantiateChest(
+            UUID placer,
+            @Nullable String placerName,
+            BlockPosKey pos,
+            ChestProfile profile
+    ) {
         return switch (profile.chestType()) {
-            case STORAGE_UNIT -> new StorageUnitChest(plugin, placer, pos, profile);
-            case LINKED_CHEST -> new LinkedAetherChest(plugin, placer, pos, profile);
-            case CHEST -> new RegularAetherChest(plugin, placer, pos, profile);
+            case STORAGE_UNIT -> new StorageUnitChest(plugin, placer, placerName, pos, profile);
+            case LINKED_CHEST -> new LinkedAetherChest(plugin, placer, placerName, pos, profile);
+            case CHEST -> new RegularAetherChest(plugin, placer, placerName, pos, profile);
         };
     }
 

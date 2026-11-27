@@ -94,10 +94,11 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     public StorageUnitChest(
             AetherChestsPlugin plugin,
             UUID placer,
+            @Nullable String placerName,
             BlockPosKey position,
             ChestProfile profile
     ) {
-        super(plugin, placer, position, profile);
+        super(plugin, placer, placerName, position, profile);
         NmsPlatformBridge bridge = plugin.getNmsBridge();
         BigInteger initialMax = normalizeMaxAmount(profile.storage().maxAmount());
         this.stateRef = new AtomicReference<>(new StorageState(
@@ -113,7 +114,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
                 this,
                 0,
                 GUI_SIZE,
-                this.dynamicTitle ? renderDynamicTitle() : profile.visuals().titleComponent()
+                renderDynamicTitle()
         );
         this.inventory = container.getBukkitInventory();
     }
@@ -247,17 +248,22 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         }
         boolean isDynamic = hasDynamicPlaceholders(newProfile.visuals().titleMiniMessage());
         this.dynamicTitle = isDynamic;
-        container.setTitle(isDynamic
-                ? renderStorageTitle(plugin, this, newProfile.visuals().titleMiniMessage(), toSnapshot(committed))
-                : newProfile.visuals().titleComponent());
+        container.setTitle(renderStorageTitle(plugin, this, this, newProfile.visuals().titleMiniMessage(), toSnapshot(committed)));
         markDisplayDirtyAndSchedule();
+    }
+
+    @Override
+    protected void onOwnerUpdated() {
+        if (hasOwnerPlaceholders(this.profile.visuals().titleMiniMessage())) {
+            container.setTitle(renderDynamicTitle());
+        }
     }
 
     @Override
     public void prepareForMenuOpen() {
         ensureDisplayFresh();
         if (this.dynamicTitle) {
-            container.setTitle(renderStorageTitle(plugin, this, profile.visuals().titleMiniMessage(), captureSnapshot()));
+            container.setTitle(renderStorageTitle(plugin, this, this, profile.visuals().titleMiniMessage(), captureSnapshot()));
         }
     }
 
@@ -487,7 +493,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     private Component renderDynamicTitle() {
-        return renderStorageTitle(plugin, this, profile.visuals().titleMiniMessage(), captureSnapshot());
+        return renderStorageTitle(plugin, this, this, profile.visuals().titleMiniMessage(), captureSnapshot());
     }
 
     public static Component renderStorageTitle(
@@ -496,6 +502,21 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             String titleMiniMessage,
             StorageSnapshot snap
     ) {
+        return renderStorageTitle(plugin, backingChest, backingChest, titleMiniMessage, snap);
+    }
+
+    public static Component renderStorageTitle(
+            AetherChestsPlugin plugin,
+            AbstractAetherChest uiChest,
+            AbstractAetherChest backingChest,
+            String titleMiniMessage,
+            StorageSnapshot snap
+    ) {
+        if (plugin == null || (!hasDynamicPlaceholders(titleMiniMessage)
+                && !hasOwnerPlaceholders(titleMiniMessage)
+                && !hasPageOrParentPlaceholders(titleMiniMessage))) {
+            return uiChest.getProfile().visuals().titleComponent();
+        }
         String exactStr = NumberFormatUtil.formatExact(snap.amount());
         String formattedStr = plugin.getPluginConfig().isCompactNumberFormat()
                 ? NumberFormatUtil.formatCompact(snap.amount())
@@ -504,6 +525,8 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         Component itemName = (snap.amount().signum() > 0 && !snap.storedItem().isEmpty())
                 ? resolveItemName(snap.storedItem())
                 : Component.text("-");
+        String ownerName = backingChest.resolveOwnerDisplayName();
+        String placerName = uiChest != null ? uiChest.resolveOwnerDisplayName() : ownerName;
 
         TagResolver resolver = TagResolver.builder()
                 .resolver(Placeholder.unparsed("amount_exact", exactStr))
@@ -511,6 +534,9 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
                 .resolver(Placeholder.unparsed("max_amount", maxStr))
                 .resolver(Placeholder.component("item_name", itemName))
                 .resolver(Placeholder.component("parent_name", backingChest.getProfile().displayName()))
+                .resolver(Placeholder.unparsed("owner", ownerName))
+                .resolver(Placeholder.unparsed("parent_owner", ownerName))
+                .resolver(Placeholder.unparsed("placer", placerName))
                 .build();
         return plugin.getMessageService().deserialize(titleMiniMessage, resolver);
     }
@@ -1140,6 +1166,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return new ChestSnapshot(
                 position,
                 placer.toString(),
+                placerName,
                 profile.id(),
                 ChestType.STORAGE_UNIT,
                 new byte[0],

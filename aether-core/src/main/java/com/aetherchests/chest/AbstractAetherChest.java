@@ -28,6 +28,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,6 +40,8 @@ import java.util.function.Function;
  */
 public abstract class AbstractAetherChest implements AetherChest {
 
+    public static final UUID UNKNOWN_PLACER = new UUID(0L, 0L);
+
     private static final long TICK_PHASE_MODULUS = 240L;
     private static final long MAX_SUCTION_BACKOFF_CAP_TICKS = 40L;
     private static final int BACKOFF_TIER_1_MISSES = 6;
@@ -46,6 +49,7 @@ public abstract class AbstractAetherChest implements AetherChest {
 
     protected final AetherChestsPlugin plugin;
     protected volatile UUID placer;
+    protected volatile @Nullable String placerName;
     protected final BlockPosKey position;
     protected volatile ChestProfile profile;
 
@@ -65,14 +69,45 @@ public abstract class AbstractAetherChest implements AetherChest {
     protected AbstractAetherChest(
             AetherChestsPlugin plugin,
             UUID placer,
+            @Nullable String placerName,
             BlockPosKey position,
             ChestProfile profile
     ) {
         this.plugin = plugin;
-        this.placer = placer;
+        this.placer = placer != null ? placer : UNKNOWN_PLACER;
+        this.placerName = sanitizeOrResolvePlacerName(this.placer, placerName);
         this.position = position;
         this.profile = profile;
         this.suctionBounds = computeSuctionBounds(position, profile);
+    }
+
+    protected static @Nullable String sanitizeOrResolvePlacerName(UUID placer, @Nullable String providedName) {
+        if (providedName != null && !providedName.isBlank()) {
+            return providedName.trim();
+        }
+        if (placer == null || UNKNOWN_PLACER.equals(placer) || Bukkit.getServer() == null) {
+            return null;
+        }
+        String resolved = Bukkit.getOfflinePlayer(placer).getName();
+        return resolved != null && !resolved.isBlank() ? resolved : null;
+    }
+
+    public static boolean hasOwnerPlaceholders(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return false;
+        }
+        return raw.contains("{owner}") || raw.contains("<owner>")
+                || raw.contains("{placer}") || raw.contains("<placer>")
+                || raw.contains("{parent_owner}") || raw.contains("<parent_owner>");
+    }
+
+    public static boolean hasPageOrParentPlaceholders(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return false;
+        }
+        return raw.contains("{page}") || raw.contains("<page>")
+                || raw.contains("{pages}") || raw.contains("<pages>")
+                || raw.contains("{parent_name}") || raw.contains("<parent_name>");
     }
 
     public static @Nullable SuctionBounds computeSuctionBounds(BlockPosKey pos, ChestProfile profile) {
@@ -157,10 +192,81 @@ public abstract class AbstractAetherChest implements AetherChest {
         return placer;
     }
 
-    public void setPlacer(UUID placer) {
-        if (placer != null) {
-            this.placer = placer;
+    @Override
+    public @Nullable String getPlacerName() {
+        return placerName;
+    }
+
+    @Override
+    public String getOwnerName() {
+        return resolveOwnerDisplayName();
+    }
+
+    public String resolveOwnerDisplayName() {
+        String cached = this.placerName;
+        if (cached != null && !cached.isBlank()) {
+            return cached;
         }
+        UUID ownerId = this.placer;
+        if (ownerId != null && !UNKNOWN_PLACER.equals(ownerId) && Bukkit.getServer() != null) {
+            String resolved = Bukkit.getOfflinePlayer(ownerId).getName();
+            if (resolved != null && !resolved.isBlank()) {
+                this.placerName = resolved;
+                if (!removed.get()) {
+                    markDirty();
+                }
+                return resolved;
+            }
+        }
+        return UNKNOWN_OWNER_NAME;
+    }
+
+    public boolean isOwnedBy(@Nullable UUID playerId) {
+        return playerId != null && !UNKNOWN_PLACER.equals(playerId) && playerId.equals(this.placer);
+    }
+
+    public void setPlacer(UUID placer, @Nullable String placerName) {
+        if (placer == null) {
+            return;
+        }
+        String resolvedName = sanitizeOrResolvePlacerName(placer, placerName);
+        boolean changed = !Objects.equals(this.placer, placer)
+                || (resolvedName != null && !Objects.equals(this.placerName, resolvedName));
+        this.placer = placer;
+        if (resolvedName != null) {
+            this.placerName = resolvedName;
+        }
+        if (changed) {
+            onOwnerUpdated();
+        }
+    }
+
+    public final void refreshOwnerChain(@Nullable Player player) {
+        if (player == null) {
+            return;
+        }
+        refreshOwnerIfMatches(player);
+        AbstractAetherChest backing = resolveBackingChest();
+        if (backing != this) {
+            backing.refreshOwnerIfMatches(player);
+        }
+    }
+
+    public boolean refreshOwnerIfMatches(@Nullable Player player) {
+        if (player == null || !isOwnedBy(player.getUniqueId())) {
+            return false;
+        }
+        String currentName = player.getName();
+        if (currentName != null && !currentName.isBlank() && !currentName.equals(this.placerName)) {
+            this.placerName = currentName;
+            markDirty();
+            onOwnerUpdated();
+            return true;
+        }
+        return false;
+    }
+
+    protected void onOwnerUpdated() {
     }
 
     public BlockPosKey getPosition() {
@@ -245,6 +351,7 @@ public abstract class AbstractAetherChest implements AetherChest {
         if (removed.get() || player.getGameMode() == GameMode.SPECTATOR) {
             return;
         }
+        refreshOwnerIfMatches(player);
         UUID uuid = player.getUniqueId();
         switchingViewers.remove(uuid);
         activeViewers.add(uuid);

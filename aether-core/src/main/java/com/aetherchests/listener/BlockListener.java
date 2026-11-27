@@ -22,6 +22,7 @@ import org.bukkit.block.BlockType;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -113,6 +114,10 @@ public final class BlockListener implements Listener {
         if (placingSynthetically.get()) {
             return;
         }
+        if (!event.canBuild()) {
+            event.setCancelled(true);
+            return;
+        }
         Block placed = event.getBlockPlaced();
         if (plugin.getCarrierBridge().isCustomChestBlock(placed)) {
             return;
@@ -135,13 +140,13 @@ public final class BlockListener implements Listener {
             AbstractAetherChest parent = placedPos.equals(parentPos)
                     ? null
                     : plugin.getChestManager().acquireSharedParent(parentPos);
-            if (parent == null || parent.isRemoved()) {
+            if (!plugin.getChestManager().validateLinkedChestPlacement(player, parent)) {
                 event.setCancelled(true);
-                plugin.getMessageService().send(player, "linked-chest-parent-missing");
                 return;
             }
             plugin.getChestManager().createAndPlaceLinkedChest(
                     player.getUniqueId(),
+                    player.getName(),
                     placed.getLocation(),
                     profile,
                     parentPos,
@@ -150,22 +155,17 @@ public final class BlockListener implements Listener {
                     player.getLocation().getPitch(),
                     false
             );
-            plugin.getMessageService().send(
-                    player,
-                    "chest-placed",
-                    Placeholder.component("name", profile.displayName())
+        } else {
+            plugin.getChestManager().createAndPlaceChest(
+                    player.getUniqueId(),
+                    player.getName(),
+                    placed.getLocation(),
+                    profile,
+                    player.getLocation().getYaw(),
+                    player.getLocation().getPitch(),
+                    false
             );
-            return;
         }
-
-        plugin.getChestManager().createAndPlaceChest(
-                player.getUniqueId(),
-                placed.getLocation(),
-                profile,
-                player.getLocation().getYaw(),
-                player.getLocation().getPitch(),
-                false
-        );
         plugin.getMessageService().send(
                 player,
                 "chest-placed",
@@ -180,7 +180,7 @@ public final class BlockListener implements Listener {
             return;
         }
         EquipmentSlot hand = event.getHand();
-        if (hand == null) {
+        if (hand == null || event.useItemInHand() == Event.Result.DENY) {
             return;
         }
 
@@ -241,8 +241,7 @@ public final class BlockListener implements Listener {
             parent = targetPos.equals(parentPos)
                     ? null
                     : plugin.getChestManager().acquireSharedParent(parentPos);
-            if (parent == null || parent.isRemoved()) {
-                plugin.getMessageService().send(player, "linked-chest-parent-missing");
+            if (!plugin.getChestManager().validateLinkedChestPlacement(player, parent)) {
                 return;
             }
         }
@@ -263,6 +262,11 @@ public final class BlockListener implements Listener {
         }
 
         Location targetLoc = targetBlock.getLocation();
+        if (!plugin.getProtectionService().canPlaceFast(player, targetLoc)) {
+            plugin.getMessageService().send(player, "protection-no-permission");
+            return;
+        }
+
         float yaw = player.getLocation().getYaw();
         float pitch = player.getLocation().getPitch();
         BlockState oldState = targetBlock.getState();
@@ -319,6 +323,7 @@ public final class BlockListener implements Listener {
         if (profile.chestType() == ChestType.LINKED_CHEST) {
             plugin.getChestManager().createAndPlaceLinkedChest(
                     player.getUniqueId(),
+                    player.getName(),
                     targetLoc,
                     profile,
                     parentPos,
@@ -330,6 +335,7 @@ public final class BlockListener implements Listener {
         } else {
             plugin.getChestManager().createAndPlaceChest(
                     player.getUniqueId(),
+                    player.getName(),
                     targetLoc,
                     profile,
                     yaw,

@@ -4,6 +4,7 @@ import com.aetherchests.api.model.ChestProfile;
 import com.aetherchests.chest.AbstractAetherChest;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -64,5 +65,21 @@ public interface ChestCarrierBridge {
     }
 
     default void syncTickerState(AbstractAetherChest chest) {
+    }
+
+    default boolean hasAntiGriefProviders() {
+        return false;
+    }
+
+    default boolean testAntiGriefOpenContainer(Player player, Location location) {
+        return true;
+    }
+
+    default boolean testAntiGriefPlace(Player player, Location location) {
+        return true;
+    }
+
+    default boolean testAntiGriefBreak(Player player, Location location) {
+        return true;
     }
 }

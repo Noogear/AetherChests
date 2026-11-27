@@ -11,6 +11,7 @@ import com.aetherchests.command.AetherCommands;
 import com.aetherchests.config.MessageService;
 import com.aetherchests.config.PluginConfig;
 import com.aetherchests.hook.ChestCarrierBridge;
+import com.aetherchests.hook.protection.ProtectionService;
 import com.aetherchests.listener.BlockListener;
 import com.aetherchests.listener.ChunkListener;
 import com.aetherchests.listener.InventoryListener;
@@ -49,6 +50,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     private SellNotifierService sellNotifierService;
     private AutoSellService autoSellService;
     private ChestManager chestManager;
+    private ProtectionService protectionService;
 
     private volatile ChestCarrierBridge carrierBridge = ChestCarrierBridge.NOOP;
     private volatile StackerProvider stackerProvider = DEFAULT_STACKER;
@@ -86,6 +88,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.sellNotifierService = new SellNotifierService(this);
         this.autoSellService = new AutoSellService(this);
         this.chestManager = new ChestManager(this, databaseService);
+        this.protectionService = new ProtectionService(this);
 
         try {
             databaseService.initialize();
@@ -211,6 +214,10 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     public ChestManager getChestManager() {
         return chestManager;
+    }
+
+    public ProtectionService getProtectionService() {
+        return protectionService;
     }
 
     @Override

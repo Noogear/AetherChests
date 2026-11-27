@@ -103,7 +103,12 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
         Location location = new Location(bukkitWorld, pos.x(), pos.y(), pos.z());
         Player bukkitPlayer = (Player) cePlayer.platformPlayer();
 
-        if (!BukkitCraftEngine.instance().antiGriefProvider().test(bukkitPlayer, Flag.OPEN_CONTAINER, location)) {
+        AetherChestsPlugin plugin = CraftEngineHookImpl.getPlugin();
+        if (plugin != null) {
+            if (!plugin.getProtectionService().canOpenContainer(bukkitPlayer, location.getBlock(), null, false)) {
+                return InteractionResult.SUCCESS_AND_CANCEL;
+            }
+        } else if (!BukkitCraftEngine.instance().antiGriefProvider().test(bukkitPlayer, Flag.OPEN_CONTAINER, location)) {
             return InteractionResult.SUCCESS_AND_CANCEL;
         }
 
@@ -111,21 +116,20 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
         if (controller == null) {
             return InteractionResult.FAIL;
         }
-        AbstractAetherChest chest = controller.ensureChest(bukkitPlayer.getUniqueId());
+        AbstractAetherChest chest = controller.ensureChest(bukkitPlayer.getUniqueId(), bukkitPlayer.getName());
         if (chest == null) {
-            AetherChestsPlugin plugin = CraftEngineHookImpl.getPlugin();
             if (plugin != null) {
                 plugin.getLogger().warning("No profile configured in chests/*.yml for CraftEngine chest block '" + blockId() + "'.");
             }
             return InteractionResult.FAIL;
         }
         if (chest.isLinkedInvalidated() || chest.isPendingDestroy()) {
-            AetherChestsPlugin plugin = CraftEngineHookImpl.getPlugin();
             if (plugin != null) {
                 plugin.getMessageService().send(bukkitPlayer, "linked-chest-invalidated");
             }
             return InteractionResult.SUCCESS_AND_CANCEL;
         }
+        chest.refreshOwnerChain(bukkitPlayer);
         chest.openPage(bukkitPlayer, 0);
         return InteractionResult.SUCCESS_AND_CANCEL;
     }

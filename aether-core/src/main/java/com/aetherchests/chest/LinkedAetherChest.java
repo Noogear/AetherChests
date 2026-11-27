@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -46,24 +47,36 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     private @Nullable RegularAetherChest viewsParent;
     private @Nullable ChestProfile viewsParentProfile;
     private @Nullable ChestProfile viewsOwnProfile;
+    private @Nullable String viewsParentOwner;
+    private @Nullable String viewsOwnOwner;
     private final List<PageContainer> linkedRegularPages = new ArrayList<>();
 
     private final AtomicInteger storageTitleToken = new AtomicInteger(0);
     private @Nullable PageContainer storageGuiContainer;
     private volatile long renderedStateVersion = -1L;
+    private volatile @Nullable String renderedStorageParentOwner;
+    private volatile @Nullable String renderedStorageOwnOwner;
 
     public LinkedAetherChest(
             AetherChestsPlugin plugin,
             UUID placer,
+            @Nullable String placerName,
             BlockPosKey position,
             ChestProfile profile
     ) {
-        super(plugin, placer, position, profile);
+        super(plugin, placer, placerName, position, profile);
     }
 
     public void bindToParent(@Nullable BlockPosKey parentPos, @Nullable AbstractAetherChest parentChest) {
         this.parentPosition = parentPos;
         this.resolvedParent = parentChest;
+        synchronized (viewSyncLock) {
+            viewsOwnProfile = null;
+            viewsParentOwner = null;
+        }
+        renderedStateVersion = -1L;
+        renderedStorageParentOwner = null;
+        renderedStorageOwnOwner = null;
         if (parentPos == null) {
             this.linkState = LinkState.INVALIDATED;
             this.cachedEffectiveProfile = null;
@@ -199,6 +212,17 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             viewsOwnProfile = null;
         }
         renderedStateVersion = -1L;
+        renderedStorageParentOwner = null;
+        renderedStorageOwnOwner = null;
+    }
+
+    @Override
+    protected void onOwnerUpdated() {
+        synchronized (viewSyncLock) {
+            viewsOwnOwner = null;
+        }
+        renderedStateVersion = -1L;
+        renderedStorageOwnOwner = null;
     }
 
     @Override
@@ -256,6 +280,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
                     container,
                     () -> StorageUnitChest.renderStorageTitle(
                             plugin,
+                            this,
                             storage,
                             profile.visuals().titleMiniMessage(),
                             storage.captureSnapshot()
@@ -267,15 +292,24 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     private StorageUnitChest.StorageSnapshot ensureStorageDisplayFresh(StorageUnitChest storage) {
         PageContainer container = ensureStorageContainer(storage);
         StorageUnitChest.StorageSnapshot snap = storage.captureSnapshot();
-        if (snap.version() != renderedStateVersion) {
+        String titleRaw = profile.visuals().titleMiniMessage();
+        boolean checkOwner = hasOwnerPlaceholders(titleRaw);
+        String parentOwner = checkOwner ? storage.resolveOwnerDisplayName() : null;
+        String ownOwner = checkOwner ? this.resolveOwnerDisplayName() : null;
+        if (snap.version() != renderedStateVersion
+                || (checkOwner && (!Objects.equals(parentOwner, renderedStorageParentOwner)
+                || !Objects.equals(ownOwner, renderedStorageOwnOwner)))) {
             StorageUnitChest.renderStorageGuiInto(plugin, container, snap);
             container.setTitle(StorageUnitChest.renderStorageTitle(
                     plugin,
+                    this,
                     storage,
-                    profile.visuals().titleMiniMessage(),
+                    titleRaw,
                     snap
             ));
             renderedStateVersion = snap.version();
+            renderedStorageParentOwner = parentOwner;
+            renderedStorageOwnOwner = ownOwner;
         }
         return snap;
     }
@@ -285,6 +319,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             if (storageGuiContainer == null) {
                 Component initialTitle = StorageUnitChest.renderStorageTitle(
                         plugin,
+                        this,
                         storage,
                         profile.visuals().titleMiniMessage(),
                         storage.captureSnapshot()
@@ -296,6 +331,8 @@ public final class LinkedAetherChest extends AbstractAetherChest {
                         initialTitle
                 );
                 renderedStateVersion = -1L;
+                renderedStorageParentOwner = null;
+                renderedStorageOwnOwner = null;
             }
             return storageGuiContainer;
         }
@@ -304,10 +341,15 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     private List<PageContainer> ensureRegularPages(RegularAetherChest regular) {
         ChestProfile parentProf = regular.getProfile();
         ChestProfile ownProf = this.profile;
+        boolean checkOwner = hasOwnerPlaceholders(ownProf.visuals().titleMiniMessage());
+        String parentOwner = checkOwner ? regular.resolveOwnerDisplayName() : null;
+        String ownOwner = checkOwner ? this.resolveOwnerDisplayName() : null;
         synchronized (viewSyncLock) {
             if (viewsParent == regular
                     && viewsParentProfile == parentProf
                     && viewsOwnProfile == ownProf
+                    && (!checkOwner || (Objects.equals(viewsParentOwner, parentOwner)
+                    && Objects.equals(viewsOwnOwner, ownOwner)))
                     && !linkedRegularPages.isEmpty()) {
                 return linkedRegularPages;
             }
@@ -318,7 +360,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
                 if (source == null) {
                     continue;
                 }
-                Component title = renderLinkedPageTitle(ownProf, parentProf, i, total);
+                Component title = renderLinkedPageTitle(ownProf, parentProf, parentOwner, ownOwner, i, total);
                 PageContainer view = plugin.getNmsBridge().createLinkedPageContainer(
                         this,
                         regular,
@@ -331,16 +373,34 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             viewsParent = regular;
             viewsParentProfile = parentProf;
             viewsOwnProfile = ownProf;
+            viewsParentOwner = parentOwner;
+            viewsOwnOwner = ownOwner;
             return linkedRegularPages;
         }
     }
 
-    private Component renderLinkedPageTitle(ChestProfile ownProf, ChestProfile parentProf, int pageIndex, int totalPages) {
+    private Component renderLinkedPageTitle(
+            ChestProfile ownProf,
+            ChestProfile parentProf,
+            @Nullable String parentOwner,
+            @Nullable String ownOwner,
+            int pageIndex,
+            int totalPages
+    ) {
+        String raw = ownProf.visuals().titleMiniMessage();
+        if (plugin == null || (!hasPageOrParentPlaceholders(raw) && !hasOwnerPlaceholders(raw))) {
+            return ownProf.visuals().titleComponent();
+        }
+        String safeParentOwner = parentOwner != null ? parentOwner : UNKNOWN_OWNER_NAME;
+        String safeOwnOwner = ownOwner != null ? ownOwner : UNKNOWN_OWNER_NAME;
         return plugin.getMessageService().deserialize(
-                ownProf.visuals().titleMiniMessage(),
+                raw,
                 Placeholder.unparsed("page", String.valueOf(pageIndex + 1)),
                 Placeholder.unparsed("pages", String.valueOf(totalPages)),
-                Placeholder.component("parent_name", parentProf.displayName())
+                Placeholder.component("parent_name", parentProf.displayName()),
+                Placeholder.unparsed("owner", safeParentOwner),
+                Placeholder.unparsed("parent_owner", safeParentOwner),
+                Placeholder.unparsed("placer", safeOwnOwner)
         );
     }
 
@@ -418,6 +478,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             plugin.getMessageService().send(player, "linked-chest-invalidated");
             return;
         }
+        refreshOwnerChain(player);
         AbstractAetherChest backing = resolveBackingChest();
         if (backing == this) {
             plugin.getMessageService().send(player, "linked-chest-invalidated");
@@ -482,7 +543,21 @@ public final class LinkedAetherChest extends AbstractAetherChest {
                 return list.get(page).getTitle();
             }
         }
-        return profile.visuals().titleComponent();
+        return renderFallbackTitle();
+    }
+
+    private Component renderFallbackTitle() {
+        String raw = profile.visuals().titleMiniMessage();
+        if (plugin == null || !hasOwnerPlaceholders(raw)) {
+            return profile.visuals().titleComponent();
+        }
+        String ownOwner = resolveOwnerDisplayName();
+        return plugin.getMessageService().deserialize(
+                raw,
+                Placeholder.unparsed("owner", ownOwner),
+                Placeholder.unparsed("parent_owner", ownOwner),
+                Placeholder.unparsed("placer", ownOwner)
+        );
     }
 
     @Override
@@ -507,8 +582,10 @@ public final class LinkedAetherChest extends AbstractAetherChest {
                         this,
                         0,
                         27,
-                        profile.visuals().titleComponent()
+                        renderFallbackTitle()
                 );
+            } else {
+                storageGuiContainer.setTitle(renderFallbackTitle());
             }
             return storageGuiContainer;
         }
@@ -627,6 +704,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         return new ChestSnapshot(
                 position,
                 placer.toString(),
+                placerName,
                 profile.id(),
                 ChestType.LINKED_CHEST,
                 new byte[0],

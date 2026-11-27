@@ -8,6 +8,7 @@ import net.momirealms.craftengine.bukkit.api.BukkitAdaptor;
 import net.momirealms.craftengine.bukkit.api.CraftEngineBlocks;
 import net.momirealms.craftengine.bukkit.api.CraftEngineItems;
 import net.momirealms.craftengine.bukkit.item.BukkitItemDefinition;
+import net.momirealms.craftengine.bukkit.plugin.BukkitCraftEngine;
 import net.momirealms.craftengine.bukkit.util.LocationUtils;
 import net.momirealms.craftengine.core.block.ImmutableBlockState;
 import net.momirealms.craftengine.core.block.BlockDefinition;
@@ -18,11 +19,13 @@ import net.momirealms.craftengine.core.util.Direction;
 import net.momirealms.craftengine.core.util.Key;
 import net.momirealms.craftengine.core.world.CEWorld;
 import net.momirealms.craftengine.core.world.chunk.CEChunk;
+import net.momirealms.craftengine.libraries.antigrieflib.Flag;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -184,6 +187,41 @@ public final class CraftEngineHookImpl implements ChestCarrierBridge {
         }
     }
 
+    @Override
+    public boolean hasAntiGriefProviders() {
+        try {
+            return BukkitCraftEngine.instance().antiGriefProvider().providers().length > 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean testAntiGriefOpenContainer(Player player, Location location) {
+        return testAntiGrief(player, Flag.OPEN_CONTAINER, location);
+    }
+
+    @Override
+    public boolean testAntiGriefPlace(Player player, Location location) {
+        return testAntiGrief(player, Flag.PLACE, location);
+    }
+
+    @Override
+    public boolean testAntiGriefBreak(Player player, Location location) {
+        return testAntiGrief(player, Flag.BREAK, location);
+    }
+
+    private static boolean testAntiGrief(@Nullable Player player, Flag<Location> flag, @Nullable Location location) {
+        if (player == null || location == null || location.getWorld() == null) {
+            return false;
+        }
+        try {
+            return BukkitCraftEngine.instance().antiGriefProvider().test(player, flag, location);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
     /**
      * Refreshes behavior references and binds chest controllers across already-loaded chunks.
      */
@@ -209,7 +247,7 @@ public final class CraftEngineHookImpl implements ChestCarrierBridge {
                             if (activeBehavior != null) {
                                 controller.setBehavior(activeBehavior);
                             }
-                            AbstractAetherChest chest = controller.ensureChest(null);
+                            AbstractAetherChest chest = controller.ensureChest(null, null);
                             if (chest != null) {
                                 chest.startTickTaskIfNeeded();
                             }

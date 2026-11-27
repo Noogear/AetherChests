@@ -7,6 +7,7 @@ import com.aetherchests.platform.AetherInventoryHolder;
 import com.aetherchests.util.ItemUtil;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -31,7 +32,7 @@ public final class InventoryListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChestRightClick(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY) {
             return;
         }
         Block clicked = event.getClickedBlock();
@@ -48,6 +49,9 @@ public final class InventoryListener implements Listener {
             plugin.getMessageService().send(event.getPlayer(), "linked-chest-invalidated");
             return;
         }
+
+        Player player = event.getPlayer();
+        chest.refreshOwnerChain(player);
 
         // Ensure our custom ChestBlockEntity is active before vanilla ChestBlock#useWithoutItem opens it.
         plugin.getNmsBridge().injectBlockEntity(chest);

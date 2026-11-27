@@ -13,6 +13,7 @@ import java.util.UUID;
 public record UnloadedChestData(
         BlockPosKey position,
         UUID placer,
+        @Nullable String placerName,
         ChestProfile profile,
         byte[] pagesData,
         byte[] storageItemData,
@@ -21,6 +22,7 @@ public record UnloadedChestData(
         @Nullable BlockPosKey linkedParent,
         LinkState linkState
 ) {
+
     public static UnloadedChestData fromSnapshot(ChestSnapshot snapshot, ChestProfile profile) {
         BigInteger amount;
         try {
@@ -41,6 +43,7 @@ public record UnloadedChestData(
         return new UnloadedChestData(
                 snapshot.position(),
                 UUID.fromString(snapshot.placerUuid()),
+                snapshot.placerName(),
                 profile,
                 snapshot.pagesData(),
                 snapshot.storageItemData(),
@@ -55,6 +58,7 @@ public record UnloadedChestData(
         return new UnloadedChestData(
                 position,
                 placer,
+                placerName,
                 profile,
                 pagesData,
                 storageItemData,

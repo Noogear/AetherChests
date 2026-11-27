@@ -34,6 +34,7 @@ chests:
       allow-input: true
       allow-output: true
     visuals:
+      # 支持 {page}、{pages}、{owner}、{placer} 等占位符
       title: '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient>'
       particles:
         idle:

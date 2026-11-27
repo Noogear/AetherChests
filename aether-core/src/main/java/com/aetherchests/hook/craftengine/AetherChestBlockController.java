@@ -23,8 +23,6 @@ import java.util.UUID;
  */
 public final class AetherChestBlockController extends BlockEntityController {
 
-    private static final UUID UNKNOWN_PLACER = new UUID(0L, 0L);
-
     private volatile AetherChestBlockBehavior behavior;
     private volatile @Nullable AbstractAetherChest boundChest;
     private volatile @Nullable Object worldlyContainer;
@@ -65,7 +63,7 @@ public final class AetherChestBlockController extends BlockEntityController {
         this.handledByCustomBreakEvent = true;
     }
 
-    public @Nullable AbstractAetherChest ensureChest(@Nullable UUID fallbackPlacer) {
+    public @Nullable AbstractAetherChest ensureChest(@Nullable UUID fallbackPlacer, @Nullable String fallbackPlacerName) {
         AbstractAetherChest current = this.boundChest;
         if (current != null && !current.isRemoved()) {
             return current;
@@ -81,14 +79,20 @@ public final class AetherChestBlockController extends BlockEntityController {
             return null;
         }
 
-        UUID placer = fallbackPlacer != null ? fallbackPlacer : UNKNOWN_PLACER;
-        AbstractAetherChest chest = plugin.getChestManager().ensureCraftEngineChest(placer, loc, profile, false);
+        UUID placer = fallbackPlacer != null ? fallbackPlacer : AbstractAetherChest.UNKNOWN_PLACER;
+        AbstractAetherChest chest = plugin.getChestManager().ensureCraftEngineChest(
+                placer,
+                fallbackPlacerName,
+                loc,
+                profile,
+                false
+        );
         setBoundChest(chest);
         return chest;
     }
 
     public @Nullable Object getOrCreateWorldlyContainer() {
-        AbstractAetherChest chest = ensureChest(null);
+        AbstractAetherChest chest = ensureChest(null, null);
         AetherChestsPlugin plugin = CraftEngineHookImpl.getPlugin();
         if (chest == null || plugin == null) {
             return null;
@@ -107,7 +111,7 @@ public final class AetherChestBlockController extends BlockEntityController {
 
     @Override
     public void onLoad() {
-        AbstractAetherChest chest = ensureChest(null);
+        AbstractAetherChest chest = ensureChest(null, null);
         if (chest != null) {
             chest.startTickTaskIfNeeded();
             if (!chest.hasActiveNonSpectatorViewers()) {

@@ -117,7 +117,10 @@ public final class AutoSellService {
 
                 boolean deposited = depositProvider.deposit(owner, sell.depositMethod(), finalPrice);
                 if (!deposited && !sellCommand.isBlank()) {
-                    String playerName = owner.getName() != null ? owner.getName() : owner.getUniqueId().toString();
+                    String storedName = backing.getPlacerName();
+                    String playerName = owner.getName() != null
+                            ? owner.getName()
+                            : (storedName != null && !storedName.isBlank() ? storedName : owner.getUniqueId().toString());
                     String priceStr = finalPrice.stripTrailingZeros().toPlainString();
                     String command = sellCommand
                             .replace("{player-name}", playerName)

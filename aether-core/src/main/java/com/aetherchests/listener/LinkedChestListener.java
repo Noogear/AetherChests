@@ -69,9 +69,33 @@ public final class LinkedChestListener implements Listener {
             return;
         }
 
+        clickedChest.refreshOwnerChain(player);
+
+        if (plugin.getPluginConfig().getLinkedChestConfig().ownerOnlyBind()
+                && !player.hasPermission("aetherchests.bypass.owner")
+                && !rootParent.isOwnedBy(player.getUniqueId())) {
+            plugin.getMessageService().send(
+                    player,
+                    "linked-chest-not-owner",
+                    Placeholder.unparsed("owner", rootParent.resolveOwnerDisplayName())
+            );
+            return;
+        }
+
+        if (plugin.getPluginConfig().getLinkedChestConfig().requireParentContainerPermission()
+                && !plugin.getProtectionService().canOpenContainer(player, clicked, event.getBlockFace())) {
+            plugin.getMessageService().send(player, "protection-no-permission");
+            return;
+        }
+
         BlockPosKey parentPos = rootParent.getPosition();
         ChestProfile parentProfile = rootParent.getProfile();
-        ItemStack boundSingle = plugin.getChestManager().createBoundLinkedChestItem(linkedProfile, parentPos, parentProfile);
+        ItemStack boundSingle = plugin.getChestManager().createBoundLinkedChestItem(
+                linkedProfile,
+                parentPos,
+                parentProfile,
+                rootParent.resolveOwnerDisplayName()
+        );
 
         if (handItem.getAmount() <= 1) {
             player.getInventory().setItemInMainHand(boundSingle);
@@ -88,6 +112,8 @@ public final class LinkedChestListener implements Listener {
 
         TagResolver placeholders = TagResolver.builder()
                 .resolver(Placeholder.component("parent", parentProfile.displayName()))
+                .resolver(Placeholder.unparsed("owner", rootParent.resolveOwnerDisplayName()))
+                .resolver(Placeholder.unparsed("parent_owner", rootParent.resolveOwnerDisplayName()))
                 .resolver(Placeholder.unparsed("world", parentPos.worldName()))
                 .resolver(Placeholder.unparsed("x", String.valueOf(parentPos.x())))
                 .resolver(Placeholder.unparsed("y", String.valueOf(parentPos.y())))

@@ -15,6 +15,7 @@ import com.aetherchests.configlib.ConfigDiagnostics;
 import com.aetherchests.configlib.ConfigSection;
 import com.aetherchests.configlib.YamlConfigLoader;
 import com.aetherchests.hook.ChestCarrierBridge;
+import com.aetherchests.hook.protection.ProtectionService;
 import com.aetherchests.platform.NmsPlatformLoader;
 import com.aetherchests.platform.SuctionBounds;
 import com.aetherchests.service.SuctionService;
@@ -255,6 +256,7 @@ class AetherChestsUnitTest {
         ChestSnapshot snapshot = new ChestSnapshot(
                 pos,
                 placer.toString(),
+                null,
                 "storage_unit",
                 ChestType.STORAGE_UNIT,
                 new byte[0],
@@ -453,6 +455,7 @@ class AetherChestsUnitTest {
         ChestSnapshot activeSnap = new ChestSnapshot(
                 childPos,
                 placer.toString(),
+                null,
                 "linked_chest",
                 ChestType.LINKED_CHEST,
                 new byte[0],
@@ -470,7 +473,7 @@ class AetherChestsUnitTest {
         assertNull(invalidatedData.linkedParent());
         assertEquals(LinkState.INVALIDATED, invalidatedData.linkState());
 
-        LinkedAetherChest linked = new LinkedAetherChest(null, placer, childPos, linkedProfile);
+        LinkedAetherChest linked = new LinkedAetherChest(null, placer, null, childPos, linkedProfile);
         linked.loadFromUnloaded(invalidatedData);
         assertTrue(linked.isLinkedInvalidated());
         assertFalse(linked.needsTicking());
@@ -574,7 +577,7 @@ class AetherChestsUnitTest {
         assertTrue(silentLink.visuals().openParticles().isEmpty());
 
         BlockPosKey childPos = new BlockPosKey("world", 12, 65, -8);
-        LinkedAetherChest overrideNode = new LinkedAetherChest(null, java.util.UUID.randomUUID(), childPos, overrideLink);
+        LinkedAetherChest overrideNode = new LinkedAetherChest(null, java.util.UUID.randomUUID(), null, childPos, overrideLink);
         assertEquals(overrideLink, overrideNode.getVisualParticleProfile());
     }
 
@@ -879,7 +882,7 @@ class AetherChestsUnitTest {
         ChestProfile suctionNoParticles = createSuctionProfile(true, true, 5, 64, 5);
         BlockPosKey pos = new BlockPosKey("world", 3, 64, 9);
 
-        LinkedAetherChest linked = new LinkedAetherChest(null, java.util.UUID.randomUUID(), pos, silentNoSuction);
+        LinkedAetherChest linked = new LinkedAetherChest(null, java.util.UUID.randomUUID(), null, pos, silentNoSuction);
         assertFalse(linked.isDirty());
         linked.markDirty();
         linked.markDirty();
@@ -888,7 +891,7 @@ class AetherChestsUnitTest {
         assertFalse(linked.isDirty());
         assertFalse(linked.needsTicking());
 
-        LinkedAetherChest customLike = new LinkedAetherChest(null, java.util.UUID.randomUUID(), pos, suctionNoParticles);
+        LinkedAetherChest customLike = new LinkedAetherChest(null, java.util.UUID.randomUUID(), null, pos, suctionNoParticles);
         customLike.setCustomCarrier(true);
         assertTrue(customLike.isCustomCarrier());
         assertTrue(customLike.needsTicking());
@@ -904,6 +907,223 @@ class AetherChestsUnitTest {
             }
         };
         handle.onChunkTopologyChanged();
+    }
+
+    @Test
+    void ownerNamePersistsInSnapshotsAndResolvesFallbackWithoutServer() {
+        java.util.UUID ownerId = java.util.UUID.randomUUID();
+        java.util.UUID otherId = java.util.UUID.randomUUID();
+        BlockPosKey pos = new BlockPosKey("world", 42, 64, -18);
+
+        ChestSnapshot snap = new ChestSnapshot(
+                pos,
+                ownerId.toString(),
+                "Steve",
+                "linked_chest",
+                ChestType.LINKED_CHEST,
+                new byte[0],
+                new byte[0],
+                "0",
+                "-1",
+                new BlockPosKey("world", 0, 64, 0),
+                LinkState.ACTIVE
+        );
+        UnloadedChestData data = UnloadedChestData.fromSnapshot(snap, null);
+        assertEquals("Steve", data.placerName());
+        assertEquals("Steve", data.withLinkState(LinkState.INVALIDATED).placerName());
+
+        ChestProfile linkedProfile = createSuctionProfile(false, false, 0, 0, 0);
+        LinkedAetherChest chest = new LinkedAetherChest(null, ownerId, "Alex", pos, linkedProfile);
+        assertEquals("Alex", chest.getPlacerName());
+        assertEquals("Alex", chest.getOwnerName());
+        assertTrue(chest.isOwnedBy(ownerId));
+        assertFalse(chest.isOwnedBy(otherId));
+        assertFalse(chest.isOwnedBy(AbstractAetherChest.UNKNOWN_PLACER));
+
+        chest.setPlacer(otherId, "Bob");
+        assertEquals(otherId, chest.getPlacer());
+        assertEquals("Bob", chest.getOwnerName());
+        assertTrue(chest.isOwnedBy(otherId));
+
+        LinkedAetherChest unknownChest = new LinkedAetherChest(null, AbstractAetherChest.UNKNOWN_PLACER, null, pos, linkedProfile);
+        assertNull(unknownChest.getPlacerName());
+        assertEquals(AbstractAetherChest.UNKNOWN_OWNER_NAME, unknownChest.resolveOwnerDisplayName());
+
+        MessageService msgService = new MessageService();
+        Component loreLine = msgService.deserialize(
+                "<gray>父箱主人: <aqua>{owner} <gray>/ <white>{placer}",
+                Placeholder.unparsed("owner", "Steve<red>X"),
+                Placeholder.unparsed("placer", "Alex")
+        );
+        assertEquals("父箱主人: Steve<red>X / Alex", PlainTextComponentSerializer.plainText().serialize(loreLine));
+
+        assertFalse(AbstractAetherChest.hasOwnerPlaceholders("<gradient:#38bdf8:#818cf8>无限存储单元</gradient>"));
+        assertTrue(AbstractAetherChest.hasOwnerPlaceholders("<aqua>{owner}</aqua>"));
+        assertTrue(AbstractAetherChest.hasOwnerPlaceholders("<aqua><parent_owner></aqua>"));
+        assertTrue(AbstractAetherChest.hasOwnerPlaceholders("<aqua>{placer}</aqua>"));
+    }
+
+    @Test
+    void linkedChestPermissionSettingsParseDefaultsAndOverrides(@TempDir Path dataDir) throws Exception {
+        Files.writeString(dataDir.resolve("prices.yml"), "", StandardCharsets.UTF_8);
+        Path chestsDir = dataDir.resolve("chests");
+        Files.createDirectories(chestsDir);
+        Files.writeString(chestsDir.resolve("empty.yml"), "chests: {}", StandardCharsets.UTF_8);
+
+        Files.writeString(dataDir.resolve("config.yml"), "", StandardCharsets.UTF_8);
+        PluginConfig defaults = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, Logger.getLogger("AetherChestsTest"));
+        assertTrue(defaults.getLinkedChestConfig().ownerOnlyBind());
+        assertTrue(defaults.getLinkedChestConfig().requireParentContainerPermission());
+        assertTrue(defaults.getLinkedChestConfig().ownerOnlyPlace());
+
+        List<String> logged = new java.util.ArrayList<>();
+        Logger captureLogger = Logger.getAnonymousLogger();
+        captureLogger.setUseParentHandlers(false);
+        captureLogger.addHandler(new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                logged.add(record.getLevel().getName() + ":" + record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+        Files.writeString(dataDir.resolve("config.yml"), """
+                linked-chest:
+                  owner-only-bind: false
+                  require-parent-container-permission: false
+                  owner-only-place: false
+                """, StandardCharsets.UTF_8);
+        PluginConfig overridden = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
+        assertFalse(overridden.getLinkedChestConfig().ownerOnlyBind());
+        assertFalse(overridden.getLinkedChestConfig().requireParentContainerPermission());
+        assertFalse(overridden.getLinkedChestConfig().ownerOnlyPlace());
+        assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
+                () -> "Unexpected warnings parsing linked-chest permissions: " + logged);
+    }
+
+    @Test
+    void preMonitorProtectionProbeSkipsMonitorOwningPluginAndCraftEngine() {
+        org.bukkit.plugin.Plugin selfPlugin = fakePlugin("AetherChests", true);
+        org.bukkit.plugin.Plugin craftEnginePlugin = fakePlugin("CraftEngine", true);
+        org.bukkit.plugin.Plugin territoryPlugin = fakePlugin("Residence", true);
+        org.bukkit.plugin.Plugin loggerPlugin = fakePlugin("CoreProtect", true);
+
+        org.bukkit.event.Listener dummyListener = new org.bukkit.event.Listener() {};
+        AtomicBoolean selfCalled = new AtomicBoolean(false);
+        AtomicBoolean craftEngineCalled = new AtomicBoolean(false);
+        AtomicBoolean monitorCalled = new AtomicBoolean(false);
+        AtomicBoolean ignoredAfterCancelCalled = new AtomicBoolean(false);
+        AtomicBoolean receiveCancelledBeforeMonitorCalled = new AtomicBoolean(false);
+
+        ProbeTestEvent probeEvent = new ProbeTestEvent();
+        org.bukkit.plugin.RegisteredListener[] listeners = new org.bukkit.plugin.RegisteredListener[]{
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> ((org.bukkit.event.Cancellable) e).setCancelled(true),
+                        org.bukkit.event.EventPriority.NORMAL,
+                        territoryPlugin,
+                        false
+                ),
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> selfCalled.set(true),
+                        org.bukkit.event.EventPriority.HIGH,
+                        selfPlugin,
+                        false
+                ),
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> craftEngineCalled.set(true),
+                        org.bukkit.event.EventPriority.HIGH,
+                        craftEnginePlugin,
+                        false
+                ),
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> ignoredAfterCancelCalled.set(true),
+                        org.bukkit.event.EventPriority.HIGHEST,
+                        territoryPlugin,
+                        true
+                ),
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> receiveCancelledBeforeMonitorCalled.set(true),
+                        org.bukkit.event.EventPriority.HIGHEST,
+                        territoryPlugin,
+                        false
+                ),
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> monitorCalled.set(true),
+                        org.bukkit.event.EventPriority.MONITOR,
+                        loggerPlugin,
+                        false
+                )
+        };
+
+        ProtectionService.dispatchPreMonitorListeners(selfPlugin, listeners, probeEvent);
+        assertTrue(probeEvent.isCancelled());
+        assertFalse(selfCalled.get());
+        assertFalse(craftEngineCalled.get());
+        assertFalse(ignoredAfterCancelCalled.get());
+        assertTrue(receiveCancelledBeforeMonitorCalled.get());
+        assertFalse(monitorCalled.get());
+
+        // Even when allowed (not cancelled), MONITOR audit plugins must never be called by probes.
+        ProbeTestEvent allowedEvent = new ProbeTestEvent();
+        org.bukkit.plugin.RegisteredListener[] allowedOnlyListeners = new org.bukkit.plugin.RegisteredListener[]{
+                new org.bukkit.plugin.RegisteredListener(
+                        dummyListener,
+                        (l, e) -> monitorCalled.set(true),
+                        org.bukkit.event.EventPriority.MONITOR,
+                        loggerPlugin,
+                        true
+                )
+        };
+        ProtectionService.dispatchPreMonitorListeners(selfPlugin, allowedOnlyListeners, allowedEvent);
+        assertFalse(allowedEvent.isCancelled());
+        assertFalse(monitorCalled.get());
+    }
+
+    private static org.bukkit.plugin.Plugin fakePlugin(String name, boolean enabled) {
+        return (org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.plugin.Plugin.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.plugin.Plugin.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> name;
+                    case "isEnabled" -> enabled;
+                    case "getLogger" -> Logger.getLogger(name);
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> null;
+                }
+        );
+    }
+
+    private static final class ProbeTestEvent extends org.bukkit.event.Event implements org.bukkit.event.Cancellable {
+        private static final org.bukkit.event.HandlerList HANDLERS = new org.bukkit.event.HandlerList();
+        private boolean cancelled = false;
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled;
+        }
+
+        @Override
+        public void setCancelled(boolean cancel) {
+            this.cancelled = cancel;
+        }
+
+        @Override
+        public org.bukkit.event.HandlerList getHandlers() {
+            return HANDLERS;
+        }
     }
 
     private static void assertSameOrEquals(Object expected, Object actual) {
