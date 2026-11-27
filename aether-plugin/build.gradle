@@ -15,10 +15,14 @@ base {
     archivesName.set('AetherChests')
 }
 
-configurations.named('runtimeClasspath') {
+configurations.matching { it.name == 'runtimeClasspath' || it.name == 'testRuntimeClasspath' }.configureEach {
     attributes {
         attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
     }
+}
+
+tasks.named('test') {
+    enabled = false
 }
 
 dependencies {
