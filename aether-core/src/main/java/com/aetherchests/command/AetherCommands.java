@@ -1,8 +1,13 @@
 package com.aetherchests.command;
 
+import com.aether.config.core.ReloadResult;
+import com.aether.config.diagnostic.ConfigDiagnostics;
+import com.aether.config.paper.PaperDiagnostics;
 import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
+import com.aetherchests.config.MessagesConfig;
+import com.aetherchests.config.PluginConfig;
 import com.aetherchests.util.ItemUtil;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -42,7 +47,7 @@ public final class AetherCommands {
                         .then(Commands.argument("target", ArgumentTypes.player())
                                 .then(Commands.argument("chest", StringArgumentType.word())
                                         .suggests((ctx, builder) -> {
-                                            for (ChestProfile profile : plugin.getPluginConfig().getAllProfiles()) {
+                                            for (ChestProfile profile : plugin.getPluginConfig().allProfiles()) {
                                                 if (profile.id().startsWith(builder.getRemainingLowerCase())) {
                                                     builder.suggest(profile.id());
                                                 }
@@ -56,7 +61,7 @@ public final class AetherCommands {
                         .requires(source -> source.getSender().hasPermission("aetherchests.info"))
                         .then(Commands.argument("chest", StringArgumentType.word())
                                 .suggests((ctx, builder) -> {
-                                    for (ChestProfile profile : plugin.getPluginConfig().getAllProfiles()) {
+                                    for (ChestProfile profile : plugin.getPluginConfig().allProfiles()) {
                                         if (profile.id().startsWith(builder.getRemainingLowerCase())) {
                                             builder.suggest(profile.id());
                                         }
@@ -88,7 +93,7 @@ public final class AetherCommands {
         Player target = targets.get(0);
 
         String chestId = StringArgumentType.getString(ctx, "chest");
-        ChestProfile profile = plugin.getPluginConfig().getProfile(chestId);
+        ChestProfile profile = plugin.getPluginConfig().profile(chestId);
         if (profile == null) {
             plugin.getMessageService().send(sender, "invalid-chest", Placeholder.unparsed("chest", chestId));
             return Command.SINGLE_SUCCESS;
@@ -121,7 +126,7 @@ public final class AetherCommands {
     private int executeInfo(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
         String chestId = StringArgumentType.getString(ctx, "chest");
-        ChestProfile profile = plugin.getPluginConfig().getProfile(chestId);
+        ChestProfile profile = plugin.getPluginConfig().profile(chestId);
         if (profile == null) {
             plugin.getMessageService().send(sender, "invalid-chest", Placeholder.unparsed("chest", chestId));
             return Command.SINGLE_SUCCESS;
@@ -177,7 +182,7 @@ public final class AetherCommands {
 
     private int executeList(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
-        Collection<ChestProfile> profiles = plugin.getPluginConfig().getAllProfiles();
+        Collection<ChestProfile> profiles = plugin.getPluginConfig().allProfiles();
         plugin.getMessageService().send(sender, "list-header", Placeholder.unparsed("count", String.valueOf(profiles.size())));
         for (ChestProfile profile : profiles) {
             plugin.getMessageService().send(sender, "list-entry",
@@ -190,22 +195,38 @@ public final class AetherCommands {
 
     private int executeReload(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
-        plugin.getMessageService().reload();
-        plugin.getPluginConfig().reload();
+        ReloadResult<MessagesConfig> msgResult = plugin.getMessageService().reload();
+        PaperDiagnostics.flush(msgResult.diagnostics(), plugin.getComponentLogger());
+        PluginConfig.ReloadReport cfgReport = plugin.getPluginConfig().reload();
+
+        if (sender instanceof Player) {
+            ConfigDiagnostics combined = new ConfigDiagnostics();
+            combined.addAll(msgResult.diagnostics());
+            combined.addAll(cfgReport.diagnostics());
+            if (!combined.isEmpty()) {
+                PaperDiagnostics.send(combined, sender);
+            }
+        }
+
         plugin.refreshConfiguredStackerProvider();
         plugin.getChestManager().reloadProfiles();
         plugin.getChestManager().startAutoSaveTask();
         plugin.getSellNotifierService().start();
         plugin.getHologramService().reload();
         if (Bukkit.getPluginManager().isPluginEnabled("CraftEngine")
-                && plugin.getCarrierBridge().isAvailable() != plugin.getPluginConfig().isCraftEngineEnabled()) {
+                && plugin.getCarrierBridge().isAvailable() != plugin.getPluginConfig().craftEngine().enabled()) {
             plugin.getLogger().warning("craftengine.enabled in config.yml changed; please restart the server for CraftEngine registration to take effect.");
             if (sender instanceof Player) {
                 sender.sendMessage(plugin.getMessageService().deserialize(
                         "<yellow>[AetherChests] 检测到 craftengine.enabled 配置变更，需重启服务器后才能重新注册或关闭 CraftEngine 联动。"));
             }
         }
-        plugin.getMessageService().send(sender, "reload-success");
+        if (!msgResult.success() || !cfgReport.success()) {
+            sender.sendMessage(plugin.getMessageService().deserialize(
+                    "<prefix><yellow>部分配置存在错误，已自动回滚保留先前有效快照，请根据诊断提示修复后重试。"));
+        } else {
+            plugin.getMessageService().send(sender, "reload-success");
+        }
         return Command.SINGLE_SUCCESS;
     }
 

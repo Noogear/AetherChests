@@ -26,7 +26,6 @@ tasks.named('test') {
 }
 
 dependencies {
-    implementation project(':aether-config')
     implementation project(':aether-core')
     runtimeOnly project(':NMS:v1_21_4')
     runtimeOnly project(':NMS:v1_21_6')
@@ -52,7 +51,11 @@ tasks.named('jar') {
 tasks.named('shadowJar') {
     archiveBaseName.set('AetherChests')
     archiveClassifier.set('')
+    dependencies {
+        exclude(dependency('org.yaml:snakeyaml'))
+    }
     relocate('com.zaxxer.hikari', 'com.aetherchests.libs.hikari')
+    relocate('com.aether.config', 'com.aetherchests.libs.config')
     manifest {
         attributes('Paperweight-Mappings-Namespace': 'mojang')
     }

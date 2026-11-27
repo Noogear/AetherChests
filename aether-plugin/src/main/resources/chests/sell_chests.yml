@@ -28,7 +28,7 @@ chests:
       allow-output: true
     visuals:
       # 支持 {page}、{pages}、{owner}、{placer} 等占位符
-      title: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient>'
+      title: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient> <dark_gray>| <dark_purple>{owner}'
       particles:
         idle:
           - type: WITCH

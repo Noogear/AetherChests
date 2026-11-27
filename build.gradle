@@ -15,6 +15,7 @@ allprojects {
         mavenLocal {
             content {
                 includeModule('dev.rosewood', 'rosestacker')
+                includeGroup('com.aether')
             }
         }
         maven { url = 'https://repo.rosewooddev.io/repository/public/' }

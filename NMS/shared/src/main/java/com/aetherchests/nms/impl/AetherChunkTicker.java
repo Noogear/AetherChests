@@ -3,7 +3,7 @@ package com.aetherchests.nms.impl;
 import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.model.ChestProfile;
 import com.aetherchests.chest.AbstractAetherChest;
-import com.aetherchests.config.PluginConfig;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.platform.ChunkTickerHandle;
 import com.aetherchests.util.BlockPosKey;
 import com.aetherchests.util.ChunkKey;
@@ -92,10 +92,10 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
             return;
         }
 
-        PluginConfig cfg = plugin.getPluginConfig();
-        long particleInterval = Math.max(1L, cfg.getParticleIntervalTicks());
-        long suctionInterval = Math.max(1L, cfg.getSuctionIntervalTicks());
-        long sellInterval = Math.max(1L, cfg.getSellIntervalTicks());
+        MainConfig.GeneralSettings cfg = plugin.getPluginConfig().settings();
+        long particleInterval = Math.max(1L, cfg.particleIntervalTicks());
+        long suctionInterval = Math.max(1L, cfg.suctionIntervalTicks());
+        long sellInterval = Math.max(1L, cfg.sellIntervalTicks());
 
         if (particleInterval != lastParticleInterval) {
             particleCountdown = lastParticleInterval < 0L

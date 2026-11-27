@@ -7,13 +7,15 @@ import com.aetherchests.api.sell.PriceProvider;
 import com.aetherchests.chest.AbstractAetherChest;
 import com.aetherchests.chest.LinkedAetherChest;
 import com.aetherchests.chest.StorageUnitChest;
-import com.aetherchests.config.AetherCodecs;
-import com.aetherchests.config.ChestProfileParser;
+import com.aether.config.core.ConfigManager;
+import com.aether.config.core.ReloadResult;
+import com.aether.config.core.ResourceProvider;
+import com.aether.config.diagnostic.ConfigDiagnostics;
+import com.aether.config.view.ConfigSection;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.config.MessageService;
+import com.aetherchests.config.MessagesConfig;
 import com.aetherchests.config.PluginConfig;
-import com.aetherchests.configlib.ConfigDiagnostics;
-import com.aetherchests.configlib.ConfigSection;
-import com.aetherchests.configlib.YamlConfigLoader;
 import com.aetherchests.hook.ChestCarrierBridge;
 import com.aetherchests.hook.protection.ProtectionService;
 import com.aetherchests.platform.NmsPlatformLoader;
@@ -32,6 +34,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -94,24 +97,22 @@ class AetherChestsUnitTest {
     @Test
     void craftEngineConfigToggleDefaultsTrueAndRespectsFalse() {
         ConfigDiagnostics diagnostics = new ConfigDiagnostics();
-        var codecs = AetherCodecs.createRegistry();
+        ConfigManager manager = PluginConfig.createConfigManager();
 
-        ConfigSection empty = YamlConfigLoader.parse("config.yml", new StringReader(""), diagnostics, codecs);
+        ConfigSection empty = manager.parseSection("config.yml", new StringReader(""), diagnostics);
         assertTrue(PluginConfig.readCraftEngineEnabled(empty));
 
-        ConfigSection disabled = YamlConfigLoader.parse(
+        ConfigSection disabled = manager.parseSection(
                 "config.yml",
                 new StringReader("craftengine:\n  enabled: false\n"),
-                diagnostics,
-                codecs
+                diagnostics
         );
         assertFalse(PluginConfig.readCraftEngineEnabled(disabled));
 
-        ConfigSection enabled = YamlConfigLoader.parse(
+        ConfigSection enabled = manager.parseSection(
                 "config.yml",
                 new StringReader("craftengine:\n  enabled: true\n"),
-                diagnostics,
-                codecs
+                diagnostics
         );
         assertTrue(PluginConfig.readCraftEngineEnabled(enabled));
         assertFalse(diagnostics.hasErrors());
@@ -190,20 +191,14 @@ class AetherChestsUnitTest {
                       deposit-method: BANK
                 """, StandardCharsets.UTF_8);
 
-        PluginConfig cfg = new PluginConfig(
-                dataDir,
-                name -> null,
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                Logger.getLogger("AetherChestsTest")
-        );
-        assertFalse(cfg.isCraftEngineEnabled());
-        assertFalse(cfg.isCompactNumberFormat());
-        assertEquals(10, cfg.getSuctionIntervalTicks());
-        assertEquals(200.0, cfg.getDefaultPrices().get(Material.DIAMOND));
-        assertEquals(3, cfg.getAllProfiles().size());
+        PluginConfig cfg = loadTestConfig(dataDir);
+        assertFalse(cfg.craftEngine().enabled());
+        assertFalse(cfg.settings().compactNumberFormat());
+        assertEquals(10, cfg.settings().suctionIntervalTicks());
+        assertEquals(200.0, cfg.defaultPrices().get(Material.DIAMOND));
+        assertEquals(3, cfg.allProfiles().size());
 
-        ChestProfile barrel = cfg.getProfile("barrel_unit");
+        ChestProfile barrel = cfg.profile("barrel_unit");
         assertNotNull(barrel);
         assertEquals(ChestType.STORAGE_UNIT, barrel.chestType());
         assertEquals(Material.CHEST, barrel.carrier().itemMaterial());
@@ -213,9 +208,9 @@ class AetherChestsUnitTest {
         assertEquals(new BigInteger("100000"), barrel.storage().maxAmount());
         assertFalse(barrel.interaction().hasSignal());
         assertFalse(barrel.interaction().allowOutput());
-        assertEquals(barrel, cfg.getProfileByCraftEngineBlock("pack:barrel_unit"));
+        assertEquals(barrel, cfg.profileByCraftEngineBlock("pack:barrel_unit"));
 
-        ChestProfile scalar = cfg.getProfile("scalar_suction");
+        ChestProfile scalar = cfg.profile("scalar_suction");
         assertNotNull(scalar);
         assertEquals(54, scalar.storage().defaultSize());
         assertEquals(2, scalar.storage().defaultPages());
@@ -225,7 +220,7 @@ class AetherChestsUnitTest {
         assertEquals(1, scalar.visuals().idleParticles().size());
         assertEquals(Particle.FLAME, scalar.visuals().idleParticles().get(0).particle());
 
-        ChestProfile rect = cfg.getProfile("rect_collector");
+        ChestProfile rect = cfg.profile("rect_collector");
         assertNotNull(rect);
         assertEquals(8, rect.suction().rangeX());
         assertEquals(2, rect.suction().rangeY());
@@ -398,22 +393,20 @@ class AetherChestsUnitTest {
                   DIAMOND: 250.5
                 """, StandardCharsets.UTF_8);
 
-        PluginConfig cfg = new PluginConfig(
+        PluginConfig cfg = loadTestConfig(
                 tempDir,
                 path -> path.equals("config.yml")
                         ? new java.io.ByteArrayInputStream("settings:\n  explode-drop-chance: 50\n".getBytes(StandardCharsets.UTF_8))
                         : null,
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                Logger.getLogger("AetherChestsTest")
+                null
         );
-        assertEquals(10, cfg.getSuctionIntervalTicks());
-        assertEquals(50, cfg.getExplodeDropChance());
-        assertEquals(250.5, cfg.getDefaultPrices().get(Material.DIAMOND));
-        assertEquals(0, new java.math.BigDecimal("250.5").compareTo(cfg.getDefaultUnitPrice(Material.DIAMOND)));
-        assertNull(cfg.getDefaultUnitPrice(Material.DIRT));
-        assertThrows(UnsupportedOperationException.class, () -> cfg.getDefaultPrices().put(Material.STONE, 1.0));
-        assertEquals(PluginConfig.LinkedChestBreakAction.INVALIDATE, cfg.getLinkedChestConfig().onParentBreak());
+        assertEquals(10, cfg.settings().suctionIntervalTicks());
+        assertEquals(50, cfg.settings().explodeDropChance());
+        assertEquals(250.5, cfg.defaultPrices().get(Material.DIAMOND));
+        assertEquals(0, new java.math.BigDecimal("250.5").compareTo(cfg.defaultUnitPrice(Material.DIAMOND)));
+        assertNull(cfg.defaultUnitPrice(Material.DIRT));
+        assertThrows(UnsupportedOperationException.class, () -> cfg.defaultPrices().put(Material.STONE, 1.0));
+        assertEquals(MainConfig.LinkedChestBreakAction.INVALIDATE, cfg.linkedChest().onParentBreak());
     }
 
     @Test
@@ -435,16 +428,10 @@ class AetherChestsUnitTest {
                       title: '<light_purple>链接箱'
                 """, StandardCharsets.UTF_8);
 
-        PluginConfig cfg = new PluginConfig(
-                dataDir,
-                name -> null,
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                Logger.getLogger("AetherChestsTest")
-        );
-        assertEquals(PluginConfig.LinkedChestBreakAction.DESTROY, cfg.getLinkedChestConfig().onParentBreak());
-        assertEquals("<light_purple>Linked", cfg.getLinkedChestConfig().boundItemName());
-        ChestProfile linkedProfile = cfg.getProfile("linked_chest");
+        PluginConfig cfg = loadTestConfig(dataDir);
+        assertEquals(MainConfig.LinkedChestBreakAction.DESTROY, cfg.linkedChest().onParentBreak());
+        assertEquals("<light_purple>Linked", cfg.linkedChest().boundItemName());
+        ChestProfile linkedProfile = cfg.profile("linked_chest");
         assertNotNull(linkedProfile);
         assertEquals(ChestType.LINKED_CHEST, linkedProfile.chestType());
 
@@ -537,25 +524,19 @@ class AetherChestsUnitTest {
                         open: []
                 """, StandardCharsets.UTF_8);
 
-        PluginConfig cfg = new PluginConfig(
-                dataDir,
-                name -> null,
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                Logger.getLogger("AetherChestsTest")
-        );
+        PluginConfig cfg = loadTestConfig(dataDir);
 
-        ChestProfile parent = cfg.getProfile("parent_barrel");
-        ChestProfile inheritLink = cfg.getProfile("inherit_link");
-        ChestProfile overrideLink = cfg.getProfile("override_link");
-        ChestProfile silentLink = cfg.getProfile("silent_link");
+        ChestProfile parent = cfg.profile("parent_barrel");
+        ChestProfile inheritLink = cfg.profile("inherit_link");
+        ChestProfile overrideLink = cfg.profile("override_link");
+        ChestProfile silentLink = cfg.profile("silent_link");
         assertNotNull(parent);
         assertNotNull(inheritLink);
         assertNotNull(overrideLink);
         assertNotNull(silentLink);
 
         // Regular profile retains CraftEngine block ownership over LINKED_CHEST overrides.
-        assertEquals(parent, cfg.getProfileByCraftEngineBlock("pack:shared_barrel"));
+        assertEquals(parent, cfg.profileByCraftEngineBlock("pack:shared_barrel"));
 
         assertEquals(Material.AMETHYST_SHARD, inheritLink.carrier().itemMaterial());
         assertFalse(inheritLink.carrier().inheritParentItem());
@@ -584,52 +565,38 @@ class AetherChestsUnitTest {
     @Test
     void bundledDefaultConfigsLoadAllTemplatesCleanly(@TempDir Path tempDir) {
         List<String> logged = new java.util.ArrayList<>();
-        Logger captureLogger = Logger.getAnonymousLogger();
-        captureLogger.setUseParentHandlers(false);
-        captureLogger.addHandler(new java.util.logging.Handler() {
-            @Override
-            public void publish(java.util.logging.LogRecord record) {
-                logged.add(record.getLevel().getName() + ":" + record.getMessage());
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        });
-
-        PluginConfig cfg = new PluginConfig(
+        PluginConfig cfg = loadTestConfig(
                 tempDir,
                 res -> AetherChestsUnitTest.class.getClassLoader().getResourceAsStream(res),
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                captureLogger
+                logged
         );
 
-        assertNotNull(cfg.getProfile("storage_unit"));
-        assertNotNull(cfg.getProfile("suction_storage"));
-        assertNotNull(cfg.getProfile("chunk_collector"));
-        assertNotNull(cfg.getProfile("sell_chest"));
-        assertNotNull(cfg.getProfile("linked_chest"));
-        assertEquals(5, cfg.getAllProfiles().size());
-        assertTrue(cfg.isAllowAdjacentSpecialChests());
-        assertTrue(cfg.getHologramConfig().enabled());
-        assertEquals(24.0, cfg.getHologramConfig().viewDistance());
-        assertEquals(600, cfg.getHologramConfig().salesWindowSeconds());
-        var unitHolo = cfg.getProfile("storage_unit").visuals().hologram();
+        assertNotNull(cfg.profile("storage_unit"));
+        assertNotNull(cfg.profile("suction_storage"));
+        assertNotNull(cfg.profile("chunk_collector"));
+        assertNotNull(cfg.profile("sell_chest"));
+        assertNotNull(cfg.profile("linked_chest"));
+        assertEquals(5, cfg.allProfiles().size());
+        assertTrue(cfg.settings().allowAdjacentSpecialChests());
+        assertTrue(cfg.hologram().enabled());
+        assertEquals(24.0, cfg.hologram().viewDistance());
+        assertEquals(600, cfg.hologram().salesWindowSeconds());
+        var unitHolo = cfg.profile("storage_unit").visuals().hologram();
         assertTrue(unitHolo.iconEnabled());
-        assertTrue(unitHolo.itemPlaceholders());
+        assertTrue(unitHolo.storageUnitPlaceholders());
         assertEquals(1.72, unitHolo.offsetY());
         assertEquals(1.32, unitHolo.iconOffsetY());
         assertEquals(0.85f, unitHolo.textScale());
         assertEquals(0.45f, unitHolo.iconScale());
-        assertTrue(cfg.getProfile("sell_chest").visuals().hologram().salesPlaceholders());
-        assertFalse(cfg.getProfile("sell_chest").visuals().hologram().iconEnabled());
-        assertTrue(cfg.getProfile("chunk_collector").visuals().hologram().isPureStaticRuntime());
-        assertFalse(cfg.getProfile("linked_chest").visuals().hologram().overrideParent());
+        assertTrue(cfg.profile("sell_chest").visuals().titleMiniMessage().contains("{owner}"));
+        assertTrue(cfg.profile("storage_unit").visuals().titleMiniMessage().contains("{item_name}"));
+        assertTrue(cfg.profile("storage_unit").visuals().titleMiniMessage().contains("{amount_formatted}"));
+        assertTrue(cfg.profile("suction_storage").visuals().titleMiniMessage().contains("{item_name}"));
+        assertTrue(cfg.profile("suction_storage").visuals().titleMiniMessage().contains("{amount_formatted}"));
+        assertTrue(cfg.profile("sell_chest").visuals().hologram().salesPlaceholders());
+        assertFalse(cfg.profile("sell_chest").visuals().hologram().iconEnabled());
+        assertTrue(cfg.profile("chunk_collector").visuals().hologram().isPureStaticRuntime());
+        assertFalse(cfg.profile("linked_chest").visuals().hologram().overrideParent());
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings/errors loading default configs: " + logged);
     }
@@ -703,40 +670,17 @@ class AetherChestsUnitTest {
                 """, StandardCharsets.UTF_8);
 
         List<String> logged = new java.util.ArrayList<>();
-        Logger captureLogger = Logger.getAnonymousLogger();
-        captureLogger.setUseParentHandlers(false);
-        captureLogger.addHandler(new java.util.logging.Handler() {
-            @Override
-            public void publish(java.util.logging.LogRecord record) {
-                logged.add(record.getLevel().getName() + ":" + record.getMessage());
-            }
+        PluginConfig cfg = loadTestConfig(dataDir, n -> null, logged);
 
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        });
-
-        PluginConfig cfg = new PluginConfig(
-                dataDir,
-                name -> null,
-                Component::text,
-                (mat, name, lore, model, cmd, glint) -> null,
-                captureLogger
-        );
-
-        ChestProfile inline = cfg.getProfile("ce_inline");
+        ChestProfile inline = cfg.profile("ce_inline");
         assertNotNull(inline);
         assertEquals("my_pack:custom_item", inline.carrier().craftEngineItemId());
         assertEquals("my_pack:custom_block", inline.carrier().craftEngineBlockId());
         assertEquals(Material.CHEST, inline.carrier().itemMaterial());
         assertEquals(Material.CHEST, inline.carrier().blockMaterial());
-        assertEquals(inline, cfg.getProfileByCraftEngineBlock("my_pack:custom_block"));
+        assertEquals(inline, cfg.profileByCraftEngineBlock("my_pack:custom_block"));
 
-        ChestProfile empty = cfg.getProfile("ce_empty");
+        ChestProfile empty = cfg.profile("ce_empty");
         assertNotNull(empty);
         assertNull(empty.carrier().craftEngineItemId());
         assertNull(empty.carrier().craftEngineBlockId());
@@ -755,59 +699,36 @@ class AetherChestsUnitTest {
         Files.writeString(chestsDir.resolve("empty.yml"), "chests: {}", StandardCharsets.UTF_8);
 
         List<String> logged = new java.util.ArrayList<>();
-        Logger captureLogger = Logger.getAnonymousLogger();
-        captureLogger.setUseParentHandlers(false);
-        captureLogger.addHandler(new java.util.logging.Handler() {
-            @Override
-            public void publish(java.util.logging.LogRecord record) {
-                logged.add(record.getLevel().getName() + ":" + record.getMessage());
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        });
 
         // 1. Omitted -> AUTO
         Files.writeString(dataDir.resolve("config.yml"), "", StandardCharsets.UTF_8);
-        PluginConfig cfgAuto = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertEquals(PluginConfig.StackerProviderType.AUTO, cfgAuto.getStackerProviderType());
+        PluginConfig cfgAuto = loadTestConfig(dataDir, n -> null, logged);
+        assertEquals(MainConfig.StackerProviderType.AUTO, cfgAuto.settings().stackerProvider());
 
         // 2. ROSESTACKER
         Files.writeString(dataDir.resolve("config.yml"), """
                 settings:
                   stacker-provider: ROSESTACKER
                 """, StandardCharsets.UTF_8);
-        PluginConfig cfgRose = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertEquals(PluginConfig.StackerProviderType.ROSESTACKER, cfgRose.getStackerProviderType());
+        PluginConfig cfgRose = loadTestConfig(dataDir, n -> null, logged);
+        assertEquals(MainConfig.StackerProviderType.ROSESTACKER, cfgRose.settings().stackerProvider());
 
-        // 3. VANILLA / NONE -> DEFAULT
+        // 3. DEFAULT
         Files.writeString(dataDir.resolve("config.yml"), """
                 settings:
-                  stacker-provider: VANILLA
+                  stacker-provider: DEFAULT
                 """, StandardCharsets.UTF_8);
-        PluginConfig cfgVanilla = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertEquals(PluginConfig.StackerProviderType.DEFAULT, cfgVanilla.getStackerProviderType());
+        PluginConfig cfgDefault = loadTestConfig(dataDir, n -> null, logged);
+        assertEquals(MainConfig.StackerProviderType.DEFAULT, cfgDefault.settings().stackerProvider());
 
-        Files.writeString(dataDir.resolve("config.yml"), """
-                settings:
-                  stacker-provider: NONE
-                """, StandardCharsets.UTF_8);
-        PluginConfig cfgNone = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertEquals(PluginConfig.StackerProviderType.DEFAULT, cfgNone.getStackerProviderType());
-
-        // 4. Unknown -> warns and defaults to AUTO
+        // 4. Unknown / legacy values -> warn and default to AUTO
         logged.clear();
         Files.writeString(dataDir.resolve("config.yml"), """
                 settings:
                   stacker-provider: UNKNOWN_STACKER
                 """, StandardCharsets.UTF_8);
-        PluginConfig cfgUnknown = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertEquals(PluginConfig.StackerProviderType.AUTO, cfgUnknown.getStackerProviderType());
+        PluginConfig cfgUnknown = loadTestConfig(dataDir, n -> null, logged);
+        assertEquals(MainConfig.StackerProviderType.AUTO, cfgUnknown.settings().stackerProvider());
         assertTrue(logged.stream().anyMatch(msg -> msg.startsWith("WARNING:") && msg.contains("stacker-provider")));
     }
 
@@ -986,38 +907,22 @@ class AetherChestsUnitTest {
         Files.writeString(chestsDir.resolve("empty.yml"), "chests: {}", StandardCharsets.UTF_8);
 
         Files.writeString(dataDir.resolve("config.yml"), "", StandardCharsets.UTF_8);
-        PluginConfig defaults = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, Logger.getLogger("AetherChestsTest"));
-        assertTrue(defaults.getLinkedChestConfig().ownerOnlyBind());
-        assertTrue(defaults.getLinkedChestConfig().requireParentContainerPermission());
-        assertTrue(defaults.getLinkedChestConfig().ownerOnlyPlace());
+        PluginConfig defaults = loadTestConfig(dataDir);
+        assertTrue(defaults.linkedChest().ownerOnlyBind());
+        assertTrue(defaults.linkedChest().requireParentContainerPermission());
+        assertTrue(defaults.linkedChest().ownerOnlyPlace());
 
         List<String> logged = new java.util.ArrayList<>();
-        Logger captureLogger = Logger.getAnonymousLogger();
-        captureLogger.setUseParentHandlers(false);
-        captureLogger.addHandler(new java.util.logging.Handler() {
-            @Override
-            public void publish(java.util.logging.LogRecord record) {
-                logged.add(record.getLevel().getName() + ":" + record.getMessage());
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        });
         Files.writeString(dataDir.resolve("config.yml"), """
                 linked-chest:
                   owner-only-bind: false
                   require-parent-container-permission: false
                   owner-only-place: false
                 """, StandardCharsets.UTF_8);
-        PluginConfig overridden = new PluginConfig(dataDir, n -> null, Component::text, (m, n, l, im, c, g) -> null, captureLogger);
-        assertFalse(overridden.getLinkedChestConfig().ownerOnlyBind());
-        assertFalse(overridden.getLinkedChestConfig().requireParentContainerPermission());
-        assertFalse(overridden.getLinkedChestConfig().ownerOnlyPlace());
+        PluginConfig overridden = loadTestConfig(dataDir, n -> null, logged);
+        assertFalse(overridden.linkedChest().ownerOnlyBind());
+        assertFalse(overridden.linkedChest().requireParentContainerPermission());
+        assertFalse(overridden.linkedChest().ownerOnlyPlace());
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings parsing linked-chest permissions: " + logged);
     }
@@ -1241,34 +1146,11 @@ class AetherChestsUnitTest {
                 """, StandardCharsets.UTF_8);
 
         List<String> logged = new java.util.ArrayList<>();
-        Logger captureLogger = Logger.getAnonymousLogger();
-        captureLogger.setUseParentHandlers(false);
-        captureLogger.addHandler(new java.util.logging.Handler() {
-            @Override
-            public void publish(java.util.logging.LogRecord record) {
-                logged.add(record.getLevel().getName() + ":" + record.getMessage());
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        });
-
-        PluginConfig cfg = new PluginConfig(
-                dataDir,
-                n -> null,
-                Component::text,
-                (m, n, l, im, c, g) -> null,
-                captureLogger
-        );
+        PluginConfig cfg = loadTestConfig(dataDir, n -> null, logged);
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings/errors: " + logged);
 
-        PluginConfig.HologramConfig hc = cfg.getHologramConfig();
+        MainConfig.HologramSettings hc = cfg.hologram();
         assertTrue(hc.enabled());
         assertEquals(36.0, hc.viewDistance());
         assertEquals(1296.0, hc.viewDistanceSq());
@@ -1278,7 +1160,7 @@ class AetherChestsUnitTest {
         assertEquals(300, hc.salesWindowSeconds());
         assertEquals(300_000L, hc.salesWindowMillis());
 
-        var staticIconSpec = cfg.getProfile("static_icon_storage").visuals().hologram();
+        var staticIconSpec = cfg.profile("static_icon_storage").visuals().hologram();
         assertTrue(staticIconSpec.enabled());
         assertTrue(staticIconSpec.iconEnabled());
         assertFalse(staticIconSpec.dynamicPlaceholders());
@@ -1290,29 +1172,23 @@ class AetherChestsUnitTest {
                   allow-adjacent-special-chests: false
                 """, StandardCharsets.UTF_8);
         logged.clear();
-        PluginConfig disallowCfg = new PluginConfig(
-                dataDir,
-                n -> null,
-                Component::text,
-                (m, n, l, im, c, g) -> null,
-                captureLogger
-        );
-        assertFalse(disallowCfg.isAllowAdjacentSpecialChests());
+        PluginConfig disallowCfg = loadTestConfig(dataDir, n -> null, logged);
+        assertFalse(disallowCfg.settings().allowAdjacentSpecialChests());
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings/errors: " + logged);
 
-        var staticSpec = cfg.getProfile("static_collector").visuals().hologram();
+        var staticSpec = cfg.profile("static_collector").visuals().hologram();
         assertTrue(staticSpec.enabled());
         assertTrue(staticSpec.isPureStaticRuntime());
         assertNotNull(staticSpec.staticLinesJson());
         assertEquals(0, staticSpec.backgroundColor());
         assertEquals(-1L, staticSpec.refreshIntervalTicks());
 
-        var storageSpec = cfg.getProfile("custom_storage").visuals().hologram();
+        var storageSpec = cfg.profile("custom_storage").visuals().hologram();
         assertTrue(storageSpec.enabled());
         assertFalse(storageSpec.isPureStaticRuntime());
         assertTrue(storageSpec.iconEnabled());
-        assertTrue(storageSpec.itemPlaceholders());
+        assertTrue(storageSpec.storageUnitPlaceholders());
         assertFalse(storageSpec.salesPlaceholders());
         assertFalse(storageSpec.hideIconWhenEmpty());
         assertEquals(Material.BARRIER, storageSpec.emptyIconMaterial());
@@ -1320,13 +1196,225 @@ class AetherChestsUnitTest {
         assertEquals(0x80112233, storageSpec.backgroundColor());
         assertNotNull(storageSpec.staticEmptyLinesJson());
 
-        var sellerSpec = cfg.getProfile("custom_seller").visuals().hologram();
+        var sellerSpec = cfg.profile("custom_seller").visuals().hologram();
         assertTrue(sellerSpec.enabled());
         assertFalse(sellerSpec.isPureStaticRuntime());
         assertTrue(sellerSpec.salesPlaceholders());
-        assertFalse(sellerSpec.itemPlaceholders());
+        assertFalse(sellerSpec.storageUnitPlaceholders());
+        assertFalse(sellerSpec.containerPlaceholders());
         assertFalse(sellerSpec.iconEnabled());
         assertEquals(15L, sellerSpec.refreshIntervalTicks());
+    }
+
+    @Test
+    void aetherConfigTakeoverProvidesPatchMissingAtomicRollbackAndIncrementalDirectoryReload(@TempDir Path dataDir) throws Exception {
+        // 1. MessageService backed by aether-config PATCH_MISSING + spelling hint + atomic rollback
+        Files.writeString(dataDir.resolve("messages.yml"), """
+                # Custom user header comment
+                prefix: '<aqua>[AC] '
+                no-permission: '<prefix><red>Custom denied'
+                no-permision: 'typo'
+                """, StandardCharsets.UTF_8);
+
+        ConfigManager manager = PluginConfig.createConfigManager();
+        MessageService msgService = new MessageService(manager, dataDir, res -> null);
+        assertFalse(msgService.lastDiagnostics().isEmpty());
+        assertTrue(msgService.lastDiagnostics().formatAll().contains("no-permision"));
+        assertTrue(msgService.lastDiagnostics().formatAll().contains("no-permission"));
+
+        String patchedMsgYaml = Files.readString(dataDir.resolve("messages.yml"), StandardCharsets.UTF_8);
+        assertTrue(patchedMsgYaml.contains("# Custom user header comment"));
+        assertTrue(patchedMsgYaml.contains("reload-success:"));
+        assertTrue(patchedMsgYaml.contains("Custom denied"));
+
+        // Break YAML syntax in messages.yml -> atomic reload fails & retains previous snapshot
+        Files.writeString(dataDir.resolve("messages.yml"), "prefix: [unclosed\n", StandardCharsets.UTF_8);
+        ReloadResult<MessagesConfig> badMsgReload = msgService.reload();
+        assertFalse(badMsgReload.success());
+        assertFalse(badMsgReload.changed());
+        assertEquals("[AC] Custom denied",
+                PlainTextComponentSerializer.plainText().serialize(msgService.deserialize("<prefix><red>Custom denied")));
+
+        // 2. PluginConfig PATCH_MISSING + atomic rollback + DirectoryConfig incremental reload
+        Files.writeString(dataDir.resolve("config.yml"), """
+                # User preserved comment
+                config-version: 1
+                settings:
+                  suction-interval-ticks: 15
+                """, StandardCharsets.UTF_8);
+        Files.writeString(dataDir.resolve("prices.yml"), """
+                prices:
+                  DIAMOND: 300.0
+                  UNKNOWN_ITEM_XYZ: 5.0
+                """, StandardCharsets.UTF_8);
+        Path chestsDir = dataDir.resolve("chests");
+        Files.createDirectories(chestsDir);
+        Files.writeString(chestsDir.resolve("one.yml"), """
+                chests:
+                  chest_one:
+                    type: CHEST
+                """, StandardCharsets.UTF_8);
+
+        PluginConfig cfg = loadTestConfig(dataDir, res -> null, null);
+        assertEquals(15, cfg.settings().suctionIntervalTicks());
+        assertNotNull(cfg.profile("chest_one"));
+        assertTrue(cfg.lastDiagnostics().hasWarnings()); // UNKNOWN_ITEM_XYZ
+
+        String patchedCfg = Files.readString(dataDir.resolve("config.yml"), StandardCharsets.UTF_8);
+        assertTrue(patchedCfg.contains("# User preserved comment"));
+        assertTrue(patchedCfg.contains("allow-adjacent-special-chests: true"));
+        assertTrue(patchedCfg.contains("bound-item-lore:"));
+
+        // Break config.yml syntax while adding a new chest file -> config.yml rolls back, new chest still loads
+        Files.writeString(dataDir.resolve("config.yml"), "settings:\n  suction-interval-ticks: [broken\n", StandardCharsets.UTF_8);
+        Files.writeString(chestsDir.resolve("two.yml"), """
+                chests:
+                  chest_two:
+                    type: STORAGE_UNIT
+                """, StandardCharsets.UTF_8);
+        PluginConfig.ReloadReport report = cfg.reload();
+        assertFalse(report.success());
+        assertTrue(report.changed());
+        assertEquals(15, cfg.settings().suctionIntervalTicks()); // rolled back safely
+        assertNotNull(cfg.profile("chest_two")); // incremental directory reload picked up two.yml
+    }
+
+    @Test
+    void storageUnitExclusivePlaceholdersWarnOnRegularChestsAndNeverResolveInRegularHolograms(@TempDir Path dataDir) throws Exception {
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasStorageUnitPlaceholders("<aqua>{item_name}"));
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasStorageUnitPlaceholders("<gold><AMOUNT_FORMATTED>"));
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasStorageUnitPlaceholders("<gold>{amount_exact}"));
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasStorageUnitPlaceholders("<aqua>{max_amount}"));
+        assertFalse(com.aetherchests.api.model.HologramSpec.hasStorageUnitPlaceholders("<gray>{total_items} {occupied_slots}"));
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasContainerPlaceholders("<gray>{total_items}"));
+        assertTrue(com.aetherchests.api.model.HologramSpec.hasContainerPlaceholders("<gray><occupied_slots>"));
+
+        Files.writeString(dataDir.resolve("config.yml"), "", StandardCharsets.UTF_8);
+        Files.writeString(dataDir.resolve("prices.yml"), "", StandardCharsets.UTF_8);
+        Path chestsDir = dataDir.resolve("chests");
+        Files.createDirectories(chestsDir);
+        Files.writeString(chestsDir.resolve("placeholder_rules.yml"), """
+                chests:
+                  bad_regular_title:
+                    type: CHEST
+                    visuals:
+                      title: '<gray>{item_name} x{amount_formatted}'
+                  bad_regular_holo:
+                    type: CHEST
+                    visuals:
+                      hologram:
+                        enabled: true
+                        lines:
+                          - '<gray>{item_name} {amount_exact}/{max_amount}'
+                        empty-lines:
+                          - '<gray>Empty {amount_formatted}'
+                  good_regular_holo:
+                    type: CHEST
+                    visuals:
+                      title: '<gold>Sell {owner}'
+                      hologram:
+                        enabled: true
+                        lines:
+                          - '<gray>{owner} | {total_items} ({occupied_slots})'
+                  good_unit:
+                    type: STORAGE_UNIT
+                    visuals:
+                      title: '<aqua>{item_name} x{amount_formatted}'
+                      hologram:
+                        enabled: true
+                        lines:
+                          - '<aqua>{item_name} {amount_exact}/{max_amount}'
+                  good_linked:
+                    type: LINKED_CHEST
+                    visuals:
+                      title: '<light_purple>{item_name} x{amount_formatted}'
+                      hologram:
+                        enabled: true
+                        override-parent: true
+                        lines:
+                          - '<light_purple>{item_name}'
+                """, StandardCharsets.UTF_8);
+
+        List<String> logged = new java.util.ArrayList<>();
+        PluginConfig cfg = loadTestConfig(dataDir, n -> null, logged);
+
+        assertTrue(logged.stream().anyMatch(m -> m.contains("bad_regular_title") && m.contains("visuals.title")));
+        assertTrue(logged.stream().anyMatch(m -> m.contains("bad_regular_holo") && m.contains("visuals.hologram.lines")));
+        assertTrue(logged.stream().anyMatch(m -> m.contains("bad_regular_holo") && m.contains("visuals.hologram.empty-lines")));
+        assertTrue(logged.stream().noneMatch(m -> m.contains("good_regular_holo")));
+        assertTrue(logged.stream().noneMatch(m -> m.contains("good_unit")));
+        assertTrue(logged.stream().noneMatch(m -> m.contains("good_linked")));
+
+        var badRegularSpec = cfg.profile("bad_regular_holo").visuals().hologram();
+        assertTrue(badRegularSpec.storageUnitPlaceholders());
+        assertFalse(badRegularSpec.containerPlaceholders());
+
+        var goodRegularSpec = cfg.profile("good_regular_holo").visuals().hologram();
+        assertFalse(goodRegularSpec.storageUnitPlaceholders());
+        assertTrue(goodRegularSpec.containerPlaceholders());
+        assertTrue(goodRegularSpec.ownerPlaceholders());
+
+        // Even if a CHEST hologram contains {item_name}/{amount_*}/{max_amount}, runtime resolver refuses to bind them.
+        var combinedSpec = com.aetherchests.api.model.HologramSpec.compile(
+                true, false, -1L, 0.0, 1.4, 0.0,
+                org.bukkit.entity.Display.Billboard.CENTER, 1.0f, 220, 0x66000000, (byte) 255,
+                true, false, false, org.bukkit.entity.TextDisplay.TextAlignment.CENTER, 1.0f,
+                false, 0.0, 1.15, 0.0, 0.45f,
+                org.bukkit.entity.Display.Billboard.CENTER, org.bukkit.entity.ItemDisplay.ItemDisplayTransform.GROUND,
+                true, null,
+                List.of("<gray>{owner}|{total_items}|{occupied_slots}|{item_name}|{amount_formatted}|{amount_exact}|{max_amount}"),
+                List.of(), List.of(),
+                Component::text
+        );
+        var regularResolver = com.aetherchests.service.HologramService.buildRegularChestTagResolver(
+                combinedSpec,
+                MainConfig.HologramSettings.DEFAULT,
+                true,
+                false,
+                2500L,
+                12,
+                "Steve",
+                "Steve",
+                Component.text("普通箱"),
+                0L,
+                0L
+        );
+        MessageService msgService = new MessageService();
+        String rendered = PlainTextComponentSerializer.plainText().serialize(
+                msgService.deserialize(combinedSpec.lines().get(0), regularResolver)
+        );
+        assertEquals("Steve|2.5K|12|{item_name}|{amount_formatted}|{amount_exact}|{max_amount}", rendered);
+    }
+
+    private static PluginConfig loadTestConfig(Path dataDir) {
+        return loadTestConfig(dataDir, res -> null, null);
+    }
+
+    private static PluginConfig loadTestConfig(
+            Path dataDir,
+            ResourceProvider resources,
+            @Nullable List<String> capturedDiagnostics
+    ) {
+        return new PluginConfig(
+                PluginConfig.createConfigManager(),
+                dataDir,
+                resources,
+                Component::text,
+                (m, n, l, im, c, g) -> null,
+                diag -> {
+                    if (capturedDiagnostics != null) {
+                        for (var entry : diag.entries()) {
+                            String level = switch (entry.severity()) {
+                                case ERROR -> "SEVERE:";
+                                case WARN -> "WARNING:";
+                                case INFO -> "INFO:";
+                            };
+                            capturedDiagnostics.add(level + entry.format());
+                        }
+                    }
+                },
+                msg -> {}
+        );
     }
 
     private static ChestProfile createSuctionProfile(

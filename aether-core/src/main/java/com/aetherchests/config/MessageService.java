@@ -1,27 +1,30 @@
 package com.aetherchests.config;
 
+import com.aether.config.core.ConfigHandle;
+import com.aether.config.core.ConfigManager;
+import com.aether.config.core.ReloadResult;
+import com.aether.config.core.ResourceProvider;
+import com.aether.config.diagnostic.ConfigDiagnostics;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Adventure MiniMessage localization and component rendering service supporting both
- * standard MiniMessage placeholders ({@code <key>}) and curly-brace placeholders ({@code {key}}).
+ * Adventure MiniMessage localization and component rendering service backed by {@code aether-config}
+ * {@link ConfigHandle}, supporting both MiniMessage tags ({@code <key>}) and curly-brace placeholders ({@code {key}}).
  */
 public final class MessageService {
 
@@ -29,34 +32,54 @@ public final class MessageService {
     private static final Pattern BRACE_PLACEHOLDER_PATTERN = Pattern.compile("\\{([a-zA-Z0-9_-]+)}");
     private static final Pattern LANG_BRACE_PATTERN = Pattern.compile("<lang:\\{([a-zA-Z0-9_-]+)}>");
 
-    private final @Nullable JavaPlugin plugin;
-    private final Map<String, String> messages = new HashMap<>();
-    private volatile String prefix = "";
+    private final @Nullable ConfigHandle<MessagesConfig> handle;
+    private volatile Map<String, String> messages;
+    private volatile String prefix;
 
     public MessageService() {
-        this.plugin = null;
+        this.handle = null;
+        this.messages = MessagesConfig.DEFAULT.toMap();
+        this.prefix = MessagesConfig.DEFAULT.prefix();
     }
 
-    public MessageService(JavaPlugin plugin) {
-        this.plugin = plugin;
-        reload();
+    public MessageService(
+            ConfigManager configManager,
+            Path dataDirectory,
+            ResourceProvider resourceProvider
+    ) {
+        Objects.requireNonNull(configManager, "configManager");
+        Objects.requireNonNull(dataDirectory, "dataDirectory");
+        Objects.requireNonNull(resourceProvider, "resourceProvider");
+
+        this.handle = configManager.load(
+                MessagesConfig.class,
+                dataDirectory.resolve("messages.yml"),
+                resourceProvider,
+                "messages.yml"
+        );
+        applySnapshot(this.handle.get());
     }
 
-    public void reload() {
-        if (plugin == null) {
-            return;
+    public ReloadResult<MessagesConfig> reload() {
+        if (handle == null) {
+            return new ReloadResult<>(true, false, MessagesConfig.DEFAULT, new ConfigDiagnostics());
         }
-        File file = new File(plugin.getDataFolder(), "messages.yml");
-        if (!file.exists()) {
-            plugin.saveResource("messages.yml", false);
-        }
+        ReloadResult<MessagesConfig> result = handle.reload();
+        applySnapshot(result.value());
+        return result;
+    }
 
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
-        messages.clear();
-        for (String key : cfg.getKeys(false)) {
-            messages.put(key, cfg.getString(key, ""));
-        }
-        prefix = messages.getOrDefault("prefix", "");
+    private void applySnapshot(MessagesConfig config) {
+        this.messages = config.toMap();
+        this.prefix = config.prefix();
+    }
+
+    public ConfigDiagnostics lastDiagnostics() {
+        return handle != null ? handle.lastDiagnostics() : new ConfigDiagnostics();
+    }
+
+    public @Nullable ConfigHandle<MessagesConfig> handle() {
+        return handle;
     }
 
     public void setPrefix(@Nullable String prefix) {

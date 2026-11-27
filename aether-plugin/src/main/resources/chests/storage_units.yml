@@ -30,8 +30,8 @@ chests:
       allow-input: true
       allow-output: true
     visuals:
-      # 支持 {owner}、{placer}、{amount_exact}、{amount_formatted}、{max_amount}、{item_name} 等占位符
-      title: '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
+      # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
+      title: '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
       particles:
         idle:
           - type: ENCHANT
@@ -102,7 +102,8 @@ chests:
       allow-input: true
       allow-output: true
     visuals:
-      title: '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient>'
+      # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
+      title: '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
       particles:
         idle:
           - type: TOTEM_OF_UNDYING

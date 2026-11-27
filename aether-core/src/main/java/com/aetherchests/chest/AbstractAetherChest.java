@@ -4,6 +4,7 @@ import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.chest.AetherChest;
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
+import com.aetherchests.api.model.HologramSpec;
 import com.aetherchests.platform.AetherInventoryHolder;
 import com.aetherchests.platform.BlockEntityHandle;
 import com.aetherchests.platform.PageContainer;
@@ -48,6 +49,16 @@ public abstract class AbstractAetherChest implements AetherChest {
     private static final long MAX_SUCTION_BACKOFF_CAP_TICKS = 40L;
     private static final int BACKOFF_TIER_1_MISSES = 6;
     private static final int BACKOFF_TIER_2_MISSES = 12;
+    private static final String[] OWNER_TITLE_TOKENS = {
+            "{owner}", "<owner>",
+            "{placer}", "<placer>",
+            "{parent_owner}", "<parent_owner>"
+    };
+    private static final String[] PAGE_OR_PARENT_TITLE_TOKENS = {
+            "{page}", "<page>",
+            "{pages}", "<pages>",
+            "{parent_name}", "<parent_name>"
+    };
 
     protected final AetherChestsPlugin plugin;
     protected volatile UUID placer;
@@ -96,21 +107,11 @@ public abstract class AbstractAetherChest implements AetherChest {
     }
 
     public static boolean hasOwnerPlaceholders(@Nullable String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return false;
-        }
-        return raw.contains("{owner}") || raw.contains("<owner>")
-                || raw.contains("{placer}") || raw.contains("<placer>")
-                || raw.contains("{parent_owner}") || raw.contains("<parent_owner>");
+        return HologramSpec.containsAnyToken(raw, OWNER_TITLE_TOKENS);
     }
 
     public static boolean hasPageOrParentPlaceholders(@Nullable String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return false;
-        }
-        return raw.contains("{page}") || raw.contains("<page>")
-                || raw.contains("{pages}") || raw.contains("<pages>")
-                || raw.contains("{parent_name}") || raw.contains("<parent_name>");
+        return HologramSpec.containsAnyToken(raw, PAGE_OR_PARENT_TITLE_TOKENS);
     }
 
     public static @Nullable SuctionBounds computeSuctionBounds(BlockPosKey pos, ChestProfile profile) {
@@ -205,7 +206,7 @@ public abstract class AbstractAetherChest implements AetherChest {
         }
         getOrCreateSalesTracker().record(
                 System.currentTimeMillis(),
-                plugin.getPluginConfig().getHologramConfig().salesWindowMillis(),
+                plugin.getPluginConfig().hologram().salesWindowMillis(),
                 soldItems,
                 revenue
         );
@@ -511,9 +512,16 @@ public abstract class AbstractAetherChest implements AetherChest {
         if (be != null) {
             return be.getViewers();
         }
-        List<HumanEntity> viewers = new ArrayList<>();
-        for (Inventory page : getPages()) {
-            viewers.addAll(page.getViewers());
+        pruneStaleViewers();
+        if (activeViewers.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<HumanEntity> viewers = new ArrayList<>(activeViewers.size());
+        for (UUID id : activeViewers) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline() && player.getGameMode() != GameMode.SPECTATOR) {
+                viewers.add(player);
+            }
         }
         return viewers;
     }

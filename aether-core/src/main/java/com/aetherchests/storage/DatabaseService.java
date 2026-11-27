@@ -2,6 +2,7 @@ package com.aetherchests.storage;
 
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.config.PluginConfig;
 import com.aetherchests.util.BlockPosKey;
 import com.aetherchests.util.ChunkKey;
@@ -42,7 +43,7 @@ public final class DatabaseService {
     private HikariDataSource hikariDataSource;
     private Connection sqliteConnection;
     private String tableName;
-    private PluginConfig.DatabaseType databaseType;
+    private MainConfig.DatabaseType databaseType;
 
     public DatabaseService(JavaPlugin plugin, PluginConfig config) {
         this.plugin = plugin;
@@ -50,11 +51,11 @@ public final class DatabaseService {
     }
 
     public void initialize() throws SQLException {
-        PluginConfig.DatabaseConfig db = config.getDatabaseConfig();
+        MainConfig.DatabaseSettings db = config.database();
         this.databaseType = db.type();
         this.tableName = sanitizePrefix(db.prefix()) + "chests";
 
-        if (databaseType == PluginConfig.DatabaseType.SQLITE) {
+        if (databaseType == MainConfig.DatabaseType.SQLITE) {
             this.dbExecutor = Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "AetherChests-SQLite");
                 t.setDaemon(true);
@@ -82,7 +83,7 @@ public final class DatabaseService {
                 return t;
             });
             HikariConfig hc = new HikariConfig();
-            String scheme = databaseType == PluginConfig.DatabaseType.MARIADB ? "mariadb" : "mysql";
+            String scheme = databaseType == MainConfig.DatabaseType.MARIADB ? "mariadb" : "mysql";
             String jdbcUrl = "jdbc:" + scheme + "://" + db.host() + ":" + db.port() + "/" + db.database()
                     + "?useSSL=" + db.useSsl()
                     + "&allowPublicKeyRetrieval=" + db.allowPublicKeyRetrieval()
@@ -100,7 +101,7 @@ public final class DatabaseService {
 
     private void createSchema() throws SQLException {
         String createSql;
-        if (databaseType == PluginConfig.DatabaseType.SQLITE) {
+        if (databaseType == MainConfig.DatabaseType.SQLITE) {
             createSql = """
                     CREATE TABLE IF NOT EXISTS %s (
                         location TEXT PRIMARY KEY,
@@ -145,7 +146,7 @@ public final class DatabaseService {
 
         try (ConnectionWrapper cw = borrowConnection(); Statement st = cw.connection().createStatement()) {
             st.execute(createSql);
-            if (databaseType == PluginConfig.DatabaseType.SQLITE) {
+            if (databaseType == MainConfig.DatabaseType.SQLITE) {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_" + tableName + "_chunk ON " + tableName + " (world, chunk_x, chunk_z);");
             }
             ensureAdditionalColumns(cw.connection(), st);
@@ -159,15 +160,15 @@ public final class DatabaseService {
         boolean hasParent = hasColumn(meta, catalog, "linked_parent");
         boolean hasState = hasColumn(meta, catalog, "linked_state");
         if (!hasPlacerName) {
-            String colDef = databaseType == PluginConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(32)";
+            String colDef = databaseType == MainConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(32)";
             st.execute("ALTER TABLE " + tableName + " ADD COLUMN placer_name " + colDef + ";");
         }
         if (!hasParent) {
-            String colDef = databaseType == PluginConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(191)";
+            String colDef = databaseType == MainConfig.DatabaseType.SQLITE ? "TEXT" : "VARCHAR(191)";
             st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_parent " + colDef + ";");
         }
         if (!hasState) {
-            String colDef = databaseType == PluginConfig.DatabaseType.SQLITE
+            String colDef = databaseType == MainConfig.DatabaseType.SQLITE
                     ? "INTEGER NOT NULL DEFAULT 0"
                     : "TINYINT NOT NULL DEFAULT 0";
             st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_state " + colDef + ";");
@@ -203,13 +204,13 @@ public final class DatabaseService {
                     continue;
                 }
 
-                if (config.getDatabaseConfig().deleteInvalidWorld() && Bukkit.getWorld(pos.worldName()) == null) {
+                if (config.database().deleteInvalidWorld() && Bukkit.getWorld(pos.worldName()) == null) {
                     invalidLocations.add(locRaw);
                     continue;
                 }
 
                 String profileId = rs.getString("profile_id");
-                ChestProfile profile = config.getProfile(profileId);
+                ChestProfile profile = config.profile(profileId);
                 if (profile == null) {
                     plugin.getLogger().warning("Chest at " + locRaw + " references missing profile '" + profileId + "', skipping.");
                     continue;
@@ -262,7 +263,7 @@ public final class DatabaseService {
         if (snapshots.isEmpty()) {
             return;
         }
-        String sql = databaseType == PluginConfig.DatabaseType.SQLITE
+        String sql = databaseType == MainConfig.DatabaseType.SQLITE
                 ? "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, placer_name, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(location) DO UPDATE SET "
@@ -372,7 +373,7 @@ public final class DatabaseService {
     }
 
     private ConnectionWrapper borrowConnection() throws SQLException {
-        if (databaseType == PluginConfig.DatabaseType.SQLITE) {
+        if (databaseType == MainConfig.DatabaseType.SQLITE) {
             return new ConnectionWrapper(sqliteConnection, false);
         }
         return new ConnectionWrapper(hikariDataSource.getConnection(), true);

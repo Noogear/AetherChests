@@ -62,6 +62,5 @@ sourceSets {
 }
 
 dependencies {
-    compileOnly project(':aether-config')
     compileOnly project(':aether-core')
 }

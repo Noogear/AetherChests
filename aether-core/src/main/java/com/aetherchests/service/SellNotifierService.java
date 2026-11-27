@@ -34,7 +34,7 @@ public final class SellNotifierService {
 
     public synchronized void start() {
         stop();
-        long interval = plugin.getPluginConfig().getSellNotifyIntervalTicks();
+        long interval = plugin.getPluginConfig().settings().sellNotifyIntervalTicks();
         if (interval <= 0) {
             return;
         }
@@ -55,7 +55,7 @@ public final class SellNotifierService {
     }
 
     public void recordSale(UUID ownerUuid, ItemStack soldStack, int count, BigDecimal earned) {
-        if (plugin.getPluginConfig().getSellNotifyIntervalTicks() <= 0 || ownerUuid == null || count <= 0) {
+        if (plugin.getPluginConfig().settings().sellNotifyIntervalTicks() <= 0 || ownerUuid == null || count <= 0) {
             return;
         }
         SaleBucket bucket = pending
@@ -69,8 +69,8 @@ public final class SellNotifierService {
         if (pending.isEmpty()) {
             return;
         }
-        boolean detailed = plugin.getPluginConfig().isDetailedSellNotifier();
-        boolean compact = plugin.getPluginConfig().isCompactNumberFormat();
+        boolean detailed = plugin.getPluginConfig().settings().detailedSellNotifier();
+        boolean compact = plugin.getPluginConfig().settings().compactNumberFormat();
 
         for (Map.Entry<UUID, ConcurrentHashMap<Material, SaleBucket>> entry : pending.entrySet()) {
             Player player = Bukkit.getPlayer(entry.getKey());

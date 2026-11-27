@@ -164,7 +164,7 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
     public @Nullable ChestProfile resolveProfile(AetherChestsPlugin plugin) {
         PluginConfig config = plugin.getPluginConfig();
         if (this.configuredProfileId != null && !this.configuredProfileId.isBlank()) {
-            ChestProfile explicit = config.getProfile(this.configuredProfileId);
+            ChestProfile explicit = config.profile(this.configuredProfileId);
             if (explicit == null) {
                 plugin.getLogger().warning("CraftEngine block '" + blockId()
                         + "' specifies profile='" + this.configuredProfileId
@@ -172,7 +172,7 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
             }
             return explicit;
         }
-        return config.getProfileByCraftEngineBlock(blockId());
+        return config.profileByCraftEngineBlock(blockId());
     }
 
     private @Nullable AetherChestBlockController resolveNmsController(Object[] args) {

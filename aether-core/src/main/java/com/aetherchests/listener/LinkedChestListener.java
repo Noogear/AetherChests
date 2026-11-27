@@ -71,7 +71,7 @@ public final class LinkedChestListener implements Listener {
 
         clickedChest.refreshOwnerChain(player);
 
-        if (plugin.getPluginConfig().getLinkedChestConfig().ownerOnlyBind()
+        if (plugin.getPluginConfig().linkedChest().ownerOnlyBind()
                 && !player.hasPermission("aetherchests.bypass.owner")
                 && !rootParent.isOwnedBy(player.getUniqueId())) {
             plugin.getMessageService().send(
@@ -82,7 +82,7 @@ public final class LinkedChestListener implements Listener {
             return;
         }
 
-        if (plugin.getPluginConfig().getLinkedChestConfig().requireParentContainerPermission()
+        if (plugin.getPluginConfig().linkedChest().requireParentContainerPermission()
                 && !plugin.getProtectionService().canOpenContainer(player, clicked, event.getBlockFace())) {
             plugin.getMessageService().send(player, "protection-no-permission");
             return;

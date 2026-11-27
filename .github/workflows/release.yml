@@ -76,6 +76,24 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Checkout aether-config
+        uses: actions/checkout@v7
+        with:
+          repository: Noogear/Aether-Config
+          path: .ci-aether-config
+
+      - name: Publish aether-config to mavenLocal
+        shell: bash
+        run: |
+          (
+            cd .ci-aether-config
+            chmod +x gradlew
+            ./gradlew publishToMavenLocal \
+              -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
+              --no-daemon --stacktrace
+          )
+          rm -rf .ci-aether-config
+
       - name: Build and verify release jar
         run: |
           chmod +x gradlew

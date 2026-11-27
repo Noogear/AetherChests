@@ -9,7 +9,9 @@ java {
 }
 
 dependencies {
-    api project(':aether-config')
+    api 'com.aether:aether-config-core:2.0.0-SNAPSHOT'
+    api 'com.aether:aether-config-yaml:2.0.0-SNAPSHOT'
+    api 'com.aether:aether-config-paper:2.0.0-SNAPSHOT'
     compileOnly 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
     compileOnly('net.momirealms:craft-engine-core:26.10') {
         transitive = false

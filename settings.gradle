@@ -10,7 +10,6 @@ plugins {
 }
 
 rootProject.name = 'AetherChests'
-include 'aether-config'
 include 'aether-core'
 include 'NMS:v1_21_4'
 include 'NMS:v1_21_6'
@@ -18,3 +17,14 @@ include 'NMS:v1_21_9'
 include 'NMS:v26_1'
 include 'NMS:v26_3'
 include 'aether-plugin'
+
+def localAetherConfig = file('../aether-config')
+if (localAetherConfig.isDirectory()) {
+    includeBuild(localAetherConfig) {
+        dependencySubstitution {
+            substitute module('com.aether:aether-config-core') using project(':aether-config-core')
+            substitute module('com.aether:aether-config-yaml') using project(':aether-config-yaml')
+            substitute module('com.aether:aether-config-paper') using project(':aether-config-paper')
+        }
+    }
+}

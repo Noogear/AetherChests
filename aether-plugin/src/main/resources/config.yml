@@ -106,3 +106,6 @@ linked-chest:
     - '<gray>父箱主人: <aqua>{owner}'
     - '<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})'
     - '<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）'
+
+# 配置文件架构版本（用于自动迁移，请勿手动修改）
+config-version: 1

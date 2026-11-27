@@ -6,8 +6,11 @@ import com.aetherchests.api.hook.StackerProvider;
 import com.aetherchests.api.model.ChestProfile;
 import com.aetherchests.api.sell.EconomyDepositProvider;
 import com.aetherchests.api.sell.PriceProvider;
+import com.aether.config.core.ConfigManager;
+import com.aether.config.paper.PaperDiagnostics;
 import com.aetherchests.chest.ChestManager;
 import com.aetherchests.command.AetherCommands;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.config.MessageService;
 import com.aetherchests.config.PluginConfig;
 import com.aetherchests.hook.ChestCarrierBridge;
@@ -81,8 +84,14 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public void onEnable() {
-        this.messageService = new MessageService(this);
-        this.pluginConfig = new PluginConfig(this, messageService);
+        ConfigManager configManager = PluginConfig.createConfigManager();
+        this.messageService = new MessageService(
+                configManager,
+                getDataFolder().toPath(),
+                PaperDiagnostics.resourceProvider(this)
+        );
+        PaperDiagnostics.flush(messageService.lastDiagnostics(), getComponentLogger());
+        this.pluginConfig = new PluginConfig(configManager, this, messageService);
         this.databaseService = new DatabaseService(this, pluginConfig);
         this.nmsBridge = NmsPlatformLoader.load(this);
         this.particleService = new ParticleService();
@@ -103,7 +112,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         }
 
         boolean cePluginEnabled = Bukkit.getPluginManager().isPluginEnabled("CraftEngine");
-        if (pluginConfig.isCraftEngineEnabled() && cePluginEnabled) {
+        if (pluginConfig.craftEngine().enabled() && cePluginEnabled) {
             if (!craftEngineEnabledOnLoad) {
                 getLogger().warning("craftengine.enabled=true in config.yml was enabled after onLoad; restart the server to register aetherchests:chest.");
             } else {
@@ -117,7 +126,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
                     this.carrierBridge = ChestCarrierBridge.NOOP;
                 }
             }
-        } else if (!pluginConfig.isCraftEngineEnabled() && cePluginEnabled) {
+        } else if (!pluginConfig.craftEngine().enabled() && cePluginEnabled) {
             getLogger().info("CraftEngine is installed, but AetherChests CraftEngine hook is disabled in config.yml.");
         }
 
@@ -151,8 +160,8 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (externalStackerOverride) {
             return;
         }
-        PluginConfig.StackerProviderType type = pluginConfig.getStackerProviderType();
-        if (type == PluginConfig.StackerProviderType.DEFAULT) {
+        MainConfig.StackerProviderType type = pluginConfig.settings().stackerProvider();
+        if (type == MainConfig.StackerProviderType.DEFAULT) {
             this.stackerProvider = DEFAULT_STACKER;
             return;
         }
@@ -167,7 +176,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             } catch (Throwable ex) {
                 getLogger().warning("Failed to initialize RoseStacker hook: " + ex.getMessage());
             }
-        } else if (type == PluginConfig.StackerProviderType.ROSESTACKER) {
+        } else if (type == MainConfig.StackerProviderType.ROSESTACKER) {
             getLogger().warning("stacker-provider=ROSESTACKER is configured, but RoseStacker is not enabled; falling back to DEFAULT.");
         }
         this.stackerProvider = DEFAULT_STACKER;
@@ -237,7 +246,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public @Nullable ChestProfile getChestProfile(String id) {
-        return pluginConfig.getProfile(id);
+        return pluginConfig.profile(id);
     }
 
     @Override
@@ -247,7 +256,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public Collection<ChestProfile> getAllChestProfiles() {
-        return pluginConfig.getAllProfiles();
+        return pluginConfig.allProfiles();
     }
 
     @Override

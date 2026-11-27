@@ -1,11 +1,13 @@
 package com.aetherchests.config;
 
+import com.aether.config.diagnostic.DiagnosticCategory;
+import com.aether.config.view.ConfigSection;
+import com.aether.config.view.ConfigValue;
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
 import com.aetherchests.api.model.HologramSpec;
 import com.aetherchests.api.model.ItemMatcher;
 import com.aetherchests.api.model.ParticleSpec;
-import com.aetherchests.configlib.ConfigSection;
 import com.aetherchests.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -19,13 +21,14 @@ import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
- * Decodes modular chest sections under {@code chests/<file>.yml -> chests.<id>} into immutable {@link ChestProfile}s.
+ * Decodes modular chest sections under {@code chests/<file>.yml -> chests.<id>} into immutable {@link ChestProfile}s
+ * with full source-span diagnostics via {@code aether-config}.
  */
 public final class ChestProfileParser {
 
@@ -34,19 +37,14 @@ public final class ChestProfileParser {
     private static final Set<String> CHEST_KEYS = Set.of(
             "type", "carrier", "storage", "suction", "sell", "interaction", "visuals"
     );
-    private static final Set<String> CARRIER_KEYS = Set.of(
-            "item", "block"
-    );
+    private static final Set<String> CARRIER_KEYS = Set.of("item", "block");
     private static final Set<String> CARRIER_ITEM_KEYS = Set.of(
             "material", "inherit-parent",
             "name", "lore", "item-model", "custom-model-data", "enchantment-glint"
     );
-    private static final Set<String> CARRIER_BLOCK_KEYS = Set.of(
-            "material", "override-parent"
-    );
+    private static final Set<String> CARRIER_BLOCK_KEYS = Set.of("material", "override-parent");
     private static final Set<String> STORAGE_KEYS = Set.of("rows", "pages", "max-amount");
     private static final Set<String> SUCTION_KEYS = Set.of("enabled", "chunk", "range", "whitelist", "blacklist");
-    private static final Set<String> RANGE_KEYS = Set.of("x", "y", "z");
     private static final Set<String> SELL_KEYS = Set.of("enabled", "multiplier", "deposit-method");
     private static final Set<String> INTERACTION_KEYS = Set.of("auto-collect", "has-signal", "allow-input", "allow-output");
     private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram");
@@ -114,7 +112,12 @@ public final class ChestProfileParser {
         ChestType chestType = section.getEnum("type", ChestType.class, null);
         if (chestType == null) {
             if (!section.has("type")) {
-                section.diagnostics().error(section.source(), section.fullPath("type"), "Missing required chest 'type'.");
+                section.diagnostics().error(
+                        DiagnosticCategory.SCHEMA,
+                        section.span(),
+                        section.fullPath("type"),
+                        "Missing required chest 'type'."
+                );
             }
             return Optional.empty();
         }
@@ -149,35 +152,12 @@ public final class ChestProfileParser {
         // Handheld item definition (vanilla material or 'craftengine:<namespace:id>').
         ConfigSection item = carrier.section("item");
         item.warnUnknownKeys(CARRIER_ITEM_KEYS);
-
-        Material itemMaterial = Material.CHEST;
-        String craftEngineItemId = null;
-        if (item.has("material")) {
-            String rawItemMaterial = item.getString("material", null);
-            String parsedCeItem = extractCraftEngineId(rawItemMaterial);
-            if (parsedCeItem != null) {
-                if (parsedCeItem.isEmpty()) {
-                    item.diagnostics().warn(
-                            item.source(),
-                            item.fullPath("material"),
-                            "Empty CraftEngine item id after 'craftengine:'; falling back to CHEST."
-                    );
-                } else {
-                    craftEngineItemId = parsedCeItem;
-                }
-            } else {
-                Material decoded = item.decode("material", Material.class, Material.CHEST);
-                if (isValidHandheldItemMaterial(decoded)) {
-                    itemMaterial = decoded;
-                } else {
-                    item.diagnostics().warn(
-                            item.source(),
-                            item.fullPath("material"),
-                            "Unsupported handheld item material '" + decoded + "'; falling back to CHEST."
-                    );
-                }
-            }
-        }
+        ParsedCarrierMaterial parsedItem = parseCarrierMaterial(
+                item,
+                ChestProfileParser::isValidHandheldItemMaterial,
+                "Empty CraftEngine item id after 'craftengine:'; falling back to CHEST.",
+                mat -> "Unsupported handheld item material '" + mat + "'; falling back to CHEST."
+        );
         boolean inheritParentItem = chestType == ChestType.LINKED_CHEST && item.getBoolean("inherit-parent", false);
 
         String itemName = item.getString("name", "<aqua>" + id);
@@ -193,7 +173,7 @@ public final class ChestProfileParser {
                 : null;
 
         ItemStack template = itemFactory.build(
-                itemMaterial,
+                parsedItem.vanillaMaterial(),
                 itemName != null ? itemName : "<aqua>" + id,
                 itemLore,
                 itemModel,
@@ -204,35 +184,12 @@ public final class ChestProfileParser {
         // Placed block appearance definition (vanilla container material or 'craftengine:<namespace:id>').
         ConfigSection block = carrier.section("block");
         block.warnUnknownKeys(CARRIER_BLOCK_KEYS);
-
-        Material blockMaterial = Material.CHEST;
-        String craftEngineBlockId = null;
-        if (block.has("material")) {
-            String rawBlockMaterial = block.getString("material", null);
-            String parsedCeBlock = extractCraftEngineId(rawBlockMaterial);
-            if (parsedCeBlock != null) {
-                if (parsedCeBlock.isEmpty()) {
-                    block.diagnostics().warn(
-                            block.source(),
-                            block.fullPath("material"),
-                            "Empty CraftEngine block id after 'craftengine:'; falling back to CHEST."
-                    );
-                } else {
-                    craftEngineBlockId = parsedCeBlock;
-                }
-            } else {
-                Material decoded = block.decode("material", Material.class, Material.CHEST);
-                if (decoded != null && ItemUtil.isContainerMaterial(decoded)) {
-                    blockMaterial = decoded;
-                } else {
-                    block.diagnostics().warn(
-                            block.source(),
-                            block.fullPath("material"),
-                            "Unsupported placed vanilla block material '" + decoded + "' (supported: CHEST, TRAPPED_CHEST, BARREL); falling back to CHEST."
-                    );
-                }
-            }
-        }
+        ParsedCarrierMaterial parsedBlock = parseCarrierMaterial(
+                block,
+                mat -> mat != null && ItemUtil.isContainerMaterial(mat),
+                "Empty CraftEngine block id after 'craftengine:'; falling back to CHEST.",
+                mat -> "Unsupported placed vanilla block material '" + mat + "' (supported: CHEST, TRAPPED_CHEST, BARREL); falling back to CHEST."
+        );
 
         boolean overrideParentBlock = false;
         if (chestType == ChestType.LINKED_CHEST) {
@@ -242,14 +199,53 @@ public final class ChestProfileParser {
         }
 
         return new ChestProfile.CarrierSpec(
-                itemMaterial,
+                parsedItem.vanillaMaterial(),
                 template,
-                craftEngineItemId,
+                parsedItem.craftEngineId(),
                 inheritParentItem,
-                blockMaterial,
-                craftEngineBlockId,
+                parsedBlock.vanillaMaterial(),
+                parsedBlock.craftEngineId(),
                 overrideParentBlock
         );
+    }
+
+    private record ParsedCarrierMaterial(Material vanillaMaterial, @Nullable String craftEngineId) {
+    }
+
+    private static ParsedCarrierMaterial parseCarrierMaterial(
+            ConfigSection section,
+            Predicate<Material> validator,
+            String emptyCraftEngineWarning,
+            Function<Material, String> invalidMaterialWarning
+    ) {
+        if (!section.has("material")) {
+            return new ParsedCarrierMaterial(Material.CHEST, null);
+        }
+        ConfigValue matVal = section.valueExact("material");
+        String parsedCe = extractCraftEngineId(matVal.asString(null));
+        if (parsedCe != null) {
+            if (parsedCe.isEmpty()) {
+                section.diagnostics().warn(
+                        DiagnosticCategory.VALIDATION,
+                        matVal.span(),
+                        matVal.path(),
+                        emptyCraftEngineWarning
+                );
+                return new ParsedCarrierMaterial(Material.CHEST, null);
+            }
+            return new ParsedCarrierMaterial(Material.CHEST, parsedCe);
+        }
+        Material decoded = matVal.decode(Material.class, Material.CHEST);
+        if (validator.test(decoded)) {
+            return new ParsedCarrierMaterial(decoded, null);
+        }
+        section.diagnostics().warn(
+                DiagnosticCategory.VALIDATION,
+                matVal.span(),
+                matVal.path(),
+                invalidMaterialWarning.apply(decoded)
+        );
+        return new ParsedCarrierMaterial(Material.CHEST, null);
     }
 
     private static ChestProfile.StorageSpec parseStorage(String id, ChestType type, ConfigSection storage) {
@@ -258,12 +254,14 @@ public final class ChestProfileParser {
         if (type == ChestType.STORAGE_UNIT) {
             BigInteger maxAmount = BigInteger.valueOf(-1);
             if (storage.has("max-amount")) {
-                BigInteger parsed = storage.getBigInteger("max-amount", BigInteger.valueOf(-1));
+                ConfigValue maxVal = storage.valueExact("max-amount");
+                BigInteger parsed = maxVal.asBigInteger(BigInteger.valueOf(-1));
                 if (parsed == null || parsed.signum() <= 0) {
                     if (parsed != null && parsed.signum() == 0) {
                         storage.diagnostics().warn(
-                                storage.source(),
-                                storage.fullPath("max-amount"),
+                                DiagnosticCategory.VALIDATION,
+                                maxVal.span(),
+                                maxVal.path(),
                                 "Storage unit '" + id + "' configured max-amount=0; treating as unlimited (-1)."
                         );
                     }
@@ -296,21 +294,11 @@ public final class ChestProfileParser {
         }
 
         boolean chunk = suction.getBoolean("chunk", false);
-        int rangeX = 5;
-        int rangeY = 5;
-        int rangeZ = 5;
-
-        if (suction.isSection("range")) {
-            ConfigSection range = suction.section("range");
-            range.warnUnknownKeys(RANGE_KEYS);
-            rangeX = range.getInt("x", 5, 0, 512);
-            rangeY = range.getInt("y", 5, 0, 512);
-            rangeZ = range.getInt("z", 5, 0, 512);
-        } else if (suction.has("range")) {
-            int uniform = suction.getInt("range", 5, 0, 512);
-            rangeX = uniform;
-            rangeY = uniform;
-            rangeZ = uniform;
+        AetherCodecs.SuctionRange range = suction.has("range")
+                ? suction.decode("range", AetherCodecs.SuctionRange.class, AetherCodecs.SuctionRange.DEFAULT)
+                : AetherCodecs.SuctionRange.DEFAULT;
+        if (range == null) {
+            range = AetherCodecs.SuctionRange.DEFAULT;
         }
 
         ItemMatcher whitelist = suction.decode("whitelist", ItemMatcher.class, ItemMatcher.EMPTY);
@@ -318,9 +306,9 @@ public final class ChestProfileParser {
         return new ChestProfile.SuctionSpec(
                 true,
                 chunk,
-                rangeX,
-                rangeY,
-                rangeZ,
+                range.x(),
+                range.y(),
+                range.z(),
                 whitelist != null ? whitelist : ItemMatcher.EMPTY,
                 blacklist != null ? blacklist : ItemMatcher.EMPTY
         );
@@ -369,6 +357,17 @@ public final class ChestProfileParser {
         if (titleMiniMessage == null) {
             titleMiniMessage = "<gray>" + id;
         }
+        if (chestType == ChestType.CHEST && HologramSpec.hasStorageUnitPlaceholders(titleMiniMessage)) {
+            ConfigValue titleVal = visuals.has("title") ? visuals.valueExact("title") : null;
+            visuals.diagnostics().warn(
+                    DiagnosticCategory.VALIDATION,
+                    titleVal != null ? titleVal.span() : visuals.span(),
+                    titleVal != null ? titleVal.path() : visuals.fullPath("title"),
+                    "Chest '" + id + "' (type CHEST) cannot use storage-unit-exclusive placeholders "
+                            + "({item_name}, {amount_exact}, {amount_formatted}, {max_amount}) in visuals.title; "
+                            + "they are only supported for STORAGE_UNIT."
+            );
+        }
         Component titleComponent = titleRenderer.apply(titleMiniMessage);
 
         ConfigSection particles = visuals.section("particles");
@@ -383,11 +382,12 @@ public final class ChestProfileParser {
                     : (particles.has("idle") || particles.has("open"));
         }
 
-        HologramSpec hologram = parseHologram(chestType, visuals.section("hologram"), titleRenderer);
+        HologramSpec hologram = parseHologram(id, chestType, visuals.section("hologram"), titleRenderer);
         return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram);
     }
 
     private static HologramSpec parseHologram(
+            String id,
             ChestType chestType,
             ConfigSection holo,
             Function<String, Component> componentRenderer
@@ -420,7 +420,7 @@ public final class ChestProfileParser {
         }
         float textScale = (float) holo.getDouble("text-scale", 1.0, 0.05, 16.0);
         int lineWidth = holo.getInt("line-width", 220, 16, 2048);
-        int backgroundColor = parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
+        int backgroundColor = AetherCodecs.parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
         int opacityInt = holo.getInt("text-opacity", 255, 0, 255);
         byte textOpacity = (byte) opacityInt;
         boolean shadow = holo.getBoolean("shadow", true);
@@ -465,13 +465,15 @@ public final class ChestProfileParser {
             }
             hideIconWhenEmpty = iconSec.getBoolean("hide-when-empty", true);
             if (iconSec.has("empty-material")) {
-                Material mat = iconSec.decode("empty-material", Material.class, null);
+                ConfigValue matVal = iconSec.valueExact("empty-material");
+                Material mat = matVal.decode(Material.class, null);
                 if (mat != null && (Bukkit.getServer() == null || mat.isItem())) {
                     emptyIconMaterial = mat;
                 } else {
                     iconSec.diagnostics().warn(
-                            iconSec.source(),
-                            iconSec.fullPath("empty-material"),
+                            DiagnosticCategory.VALIDATION,
+                            matVal.span(),
+                            matVal.path(),
                             "Invalid item material for hologram.icon.empty-material."
                     );
                 }
@@ -481,6 +483,12 @@ public final class ChestProfileParser {
         List<String> lines = holo.getStringList("lines");
         List<String> emptyLines = holo.getStringList("empty-lines");
         List<String> invalidatedLines = holo.getStringList("invalidated-lines");
+
+        if (chestType == ChestType.CHEST) {
+            warnStorageUnitOnlyHologramPlaceholders(id, holo, "lines", lines);
+            warnStorageUnitOnlyHologramPlaceholders(id, holo, "empty-lines", emptyLines);
+            warnStorageUnitOnlyHologramPlaceholders(id, holo, "invalidated-lines", invalidatedLines);
+        }
 
         return HologramSpec.compile(
                 enabled,
@@ -515,12 +523,38 @@ public final class ChestProfileParser {
         );
     }
 
+    private static void warnStorageUnitOnlyHologramPlaceholders(
+            String id,
+            ConfigSection holo,
+            String key,
+            List<String> lines
+    ) {
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        String joined = String.join("\n", lines);
+        if (!HologramSpec.hasStorageUnitPlaceholders(joined)) {
+            return;
+        }
+        ConfigValue val = holo.has(key) ? holo.valueExact(key) : null;
+        holo.diagnostics().warn(
+                DiagnosticCategory.VALIDATION,
+                val != null ? val.span() : holo.span(),
+                val != null ? val.path() : holo.fullPath(key),
+                "Chest '" + id + "' (type CHEST) cannot use storage-unit-exclusive placeholders "
+                        + "({item_name}, {amount_exact}, {amount_formatted}, {max_amount}) in visuals.hologram."
+                        + key + "; they are only supported for STORAGE_UNIT."
+        );
+    }
+
     private static double[] parseHologramOffset(ConfigSection parent, double defaultY) {
         if (!parent.isSection("offset")) {
             if (parent.has("offset")) {
+                ConfigValue val = parent.valueExact("offset");
                 parent.diagnostics().warn(
-                        parent.source(),
-                        parent.fullPath("offset"),
+                        DiagnosticCategory.TYPE,
+                        val.span(),
+                        val.path(),
                         "Expected section {x, y, z} for hologram offset; using defaults."
                 );
             }
@@ -533,55 +567,6 @@ public final class ChestProfileParser {
                 off.getDouble("y", defaultY, -16.0, 16.0),
                 off.getDouble("z", 0.0, -16.0, 16.0)
         };
-    }
-
-    private static int parseArgbColor(ConfigSection section, String key, int defaultValue) {
-        if (!section.has(key)) {
-            return defaultValue;
-        }
-        String raw = section.getString(key, null);
-        if (raw == null || raw.isBlank()) {
-            return defaultValue;
-        }
-        String trimmed = raw.trim();
-        if (trimmed.equalsIgnoreCase("transparent") || trimmed.equalsIgnoreCase("none")) {
-            return 0;
-        }
-        if (trimmed.equalsIgnoreCase("default")) {
-            return HologramSpec.DEFAULT_BACKGROUND_COLOR;
-        }
-        String hex = trimmed;
-        if (hex.startsWith("#")) {
-            hex = hex.substring(1);
-        } else if (hex.startsWith("0x") || hex.startsWith("0X")) {
-            hex = hex.substring(2);
-        } else {
-            try {
-                return Integer.parseInt(trimmed);
-            } catch (NumberFormatException ignored) {
-                section.diagnostics().warn(
-                        section.source(),
-                        section.fullPath(key),
-                        "Invalid ARGB color '" + raw + "'; expected #AARRGGBB, #RRGGBB, 'transparent', or integer."
-                );
-                return defaultValue;
-            }
-        }
-        try {
-            if (hex.length() == 6) {
-                return 0xFF000000 | Integer.parseUnsignedInt(hex, 16);
-            }
-            if (hex.length() == 8) {
-                return Integer.parseUnsignedInt(hex, 16);
-            }
-        } catch (NumberFormatException ignored) {
-        }
-        section.diagnostics().warn(
-                section.source(),
-                section.fullPath(key),
-                "Invalid hex color '" + raw + "'; expected #AARRGGBB or #RRGGBB."
-        );
-        return defaultValue;
     }
 
     private static @Nullable String extractCraftEngineId(@Nullable String raw) {

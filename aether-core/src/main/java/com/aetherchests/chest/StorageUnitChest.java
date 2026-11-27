@@ -4,7 +4,8 @@ import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.chest.StorageChest;
 import com.aetherchests.api.model.ChestProfile;
-import com.aetherchests.config.PluginConfig;
+import com.aetherchests.api.model.HologramSpec;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.platform.BlockEntityHandle;
 import com.aetherchests.platform.NativeItemTemplate;
 import com.aetherchests.platform.NmsPlatformBridge;
@@ -135,13 +136,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     private static boolean hasDynamicPlaceholders(@Nullable String raw) {
-        if (raw == null) {
-            return false;
-        }
-        return raw.contains("{amount_exact}") || raw.contains("<amount_exact>")
-                || raw.contains("{amount_formatted}") || raw.contains("<amount_formatted>")
-                || raw.contains("{max_amount}") || raw.contains("<max_amount>")
-                || raw.contains("{item_name}") || raw.contains("<item_name>");
+        return HologramSpec.hasStorageUnitPlaceholders(raw);
     }
 
     private static StorageSnapshot toSnapshot(StorageState state) {
@@ -240,6 +235,9 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             }
         }
         this.displayDirty = true;
+        if (this.dynamicTitle) {
+            this.container.setTitle(renderDynamicTitle());
+        }
         dirty.set(false);
     }
 
@@ -466,7 +464,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             PageContainer targetContainer,
             StorageSnapshot snap
     ) {
-        PluginConfig.StorageUnitGuiConfig guiCfg = plugin.getPluginConfig().getStorageUnitGuiConfig();
+        MainConfig.StorageUnitGuiSettings guiCfg = plugin.getPluginConfig().storageUnitGui();
         ItemStack displayStack;
 
         if (snap.amount().signum() <= 0 || snap.storedItem().isEmpty()) {
@@ -484,7 +482,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             displayStack.setAmount(1);
             Component itemName = resolveItemName(snap.storedItem());
             String exactStr = NumberFormatUtil.formatExact(snap.amount());
-            String compactStr = plugin.getPluginConfig().isCompactNumberFormat()
+            String compactStr = plugin.getPluginConfig().settings().compactNumberFormat()
                     ? NumberFormatUtil.formatCompact(snap.amount())
                     : exactStr;
             String maxFormatted = formatMaxAmount(plugin, snap.maxAmount());
@@ -534,7 +532,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             return uiChest.getProfile().visuals().titleComponent();
         }
         String exactStr = NumberFormatUtil.formatExact(snap.amount());
-        String formattedStr = plugin.getPluginConfig().isCompactNumberFormat()
+        String formattedStr = plugin.getPluginConfig().settings().compactNumberFormat()
                 ? NumberFormatUtil.formatCompact(snap.amount())
                 : exactStr;
         String maxStr = formatMaxAmount(plugin, snap.maxAmount());
@@ -571,7 +569,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (max.signum() <= 0) {
             return "无限制";
         }
-        return plugin.getPluginConfig().isCompactNumberFormat()
+        return plugin.getPluginConfig().settings().compactNumberFormat()
                 ? NumberFormatUtil.formatCompact(max)
                 : NumberFormatUtil.formatExact(max);
     }
@@ -1169,7 +1167,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
                     dropAmount,
                     profile.interaction().autoCollect(),
                     loc,
-                    plugin.getPluginConfig().getMaxStacksOnDrop(),
+                    plugin.getPluginConfig().settings().maxStacksOnDrop(),
                     plugin.getStackerProvider()
             );
         }

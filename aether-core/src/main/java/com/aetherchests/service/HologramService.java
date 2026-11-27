@@ -7,7 +7,7 @@ import com.aetherchests.chest.AbstractAetherChest;
 import com.aetherchests.chest.LinkedAetherChest;
 import com.aetherchests.chest.RegularAetherChest;
 import com.aetherchests.chest.StorageUnitChest;
-import com.aetherchests.config.PluginConfig;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.hook.hologram.HologramBridge;
 import com.aetherchests.listener.HologramListener;
 import com.aetherchests.util.BlockPosKey;
@@ -69,7 +69,7 @@ public final class HologramService {
     private final AtomicLong topologyVersion = new AtomicLong(0L);
 
     private volatile boolean active = false;
-    private volatile PluginConfig.HologramConfig hologramConfig = PluginConfig.HologramConfig.DEFAULT;
+    private volatile MainConfig.HologramSettings hologramConfig = MainConfig.HologramSettings.DEFAULT;
     private boolean listenerRegistered = false;
 
     public HologramService(AetherChestsPlugin plugin) {
@@ -100,12 +100,12 @@ public final class HologramService {
         return active;
     }
 
-    public PluginConfig.HologramConfig getHologramConfig() {
+    public MainConfig.HologramSettings getHologramConfig() {
         return hologramConfig;
     }
 
     public void start() {
-        PluginConfig.HologramConfig cfg = plugin.getPluginConfig().getHologramConfig();
+        MainConfig.HologramSettings cfg = plugin.getPluginConfig().hologram();
         this.hologramConfig = cfg;
         boolean shouldActivate = bridge.isAvailable() && cfg.enabled();
         this.active = shouldActivate;
@@ -381,6 +381,32 @@ public final class HologramService {
         return GsonComponentSerializer.gson().serialize(component);
     }
 
+    public static TagResolver buildRegularChestTagResolver(
+            HologramSpec spec,
+            MainConfig.HologramSettings cfg,
+            boolean compact,
+            boolean empty,
+            long totalItems,
+            int occupiedSlots,
+            @Nullable String ownerName,
+            @Nullable String placerName,
+            @Nullable Component parentDisplayName,
+            long curSalesScaled,
+            long curSalesItems
+    ) {
+        TagResolver.Builder builder = TagResolver.builder();
+        if (ownerName != null) {
+            HologramEntry.addOwnerResolvers(builder, ownerName, placerName != null ? placerName : ownerName, parentDisplayName);
+        }
+        if (spec.containerPlaceholders()) {
+            HologramEntry.addRegularContainerResolvers(builder, compact, empty, totalItems, occupiedSlots);
+        }
+        if (spec.salesPlaceholders()) {
+            HologramEntry.addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+        }
+        return builder.build();
+    }
+
     private static final class HologramEntry {
 
         private static final int STATE_NONE = 0;
@@ -514,8 +540,8 @@ public final class HologramService {
         }
 
         private void evaluateLocked(long nowMs) {
-            PluginConfig.HologramConfig cfg = service.hologramConfig;
-            boolean compact = service.plugin.getPluginConfig().isCompactNumberFormat();
+            MainConfig.HologramSettings cfg = service.hologramConfig;
+            boolean compact = service.plugin.getPluginConfig().settings().compactNumberFormat();
 
             if (chest.isLinkedInvalidated()) {
                 String ownerName = spec.ownerPlaceholders() ? chest.resolveOwnerDisplayName() : null;
@@ -578,10 +604,12 @@ public final class HologramService {
                         backing,
                         cfg,
                         compact,
+                        true,
                         empty,
                         view.maxAmount(),
                         empty ? null : view.storedTemplate(),
                         empty ? null : view.amount(),
+                        0L,
                         1,
                         ownerName,
                         curSalesScaled,
@@ -592,7 +620,7 @@ public final class HologramService {
             }
 
             if (backing instanceof RegularAetherChest regular) {
-                boolean needsSummary = spec.itemPlaceholders() || spec.iconEnabled() || !spec.emptyLines().isEmpty();
+                boolean needsSummary = spec.containerPlaceholders() || spec.iconEnabled() || !spec.emptyLines().isEmpty();
                 RegularAetherChest.HologramSummary summary = needsSummary
                         ? regular.getOrScheduleHologramSummary()
                         : RegularAetherChest.HologramSummary.EMPTY;
@@ -613,23 +641,22 @@ public final class HologramService {
                 lastOwnerName = ownerName;
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
-                ItemStack primaryItem = (empty || !needsSummary) ? null : summary.primaryItem();
+                ItemStack primaryItem = (empty || !spec.iconEnabled()) ? null : summary.primaryItem();
                 if (spec.iconEnabled()) {
                     updateIconLocked(primaryItem);
                 }
 
-                BigInteger totalBig = (spec.itemPlaceholders() && primaryItem != null)
-                        ? BigInteger.valueOf(summary.totalItems())
-                        : null;
                 String nextJson = renderContainerLinesLocked(
                         backing,
                         cfg,
                         compact,
+                        false,
                         empty,
                         null,
-                        primaryItem,
-                        totalBig,
-                        needsSummary ? summary.occupiedSlots() : 0,
+                        null,
+                        null,
+                        summary.totalItems(),
+                        summary.occupiedSlots(),
                         ownerName,
                         curSalesScaled,
                         curSalesItems
@@ -640,12 +667,14 @@ public final class HologramService {
 
         private String renderContainerLinesLocked(
                 AbstractAetherChest backing,
-                PluginConfig.HologramConfig cfg,
+                MainConfig.HologramSettings cfg,
                 boolean compact,
+                boolean isStorageUnit,
                 boolean empty,
                 @Nullable BigInteger storageMaxAmount,
                 @Nullable ItemStack displayItem,
                 @Nullable BigInteger displayAmount,
+                long regularTotalItems,
                 int occupiedSlots,
                 @Nullable String ownerName,
                 long curSalesScaled,
@@ -654,46 +683,45 @@ public final class HologramService {
             if (empty && spec.staticEmptyLinesJson() != null) {
                 return spec.staticEmptyLinesJson();
             }
-            if (empty && !spec.emptyLines().isEmpty()) {
+            boolean useEmptyLines = empty && !spec.emptyLines().isEmpty();
+            if (!useEmptyLines && spec.staticLinesJson() != null) {
+                return spec.staticLinesJson();
+            }
+            List<String> targetLines = useEmptyLines ? spec.emptyLines() : spec.lines();
+            if (isStorageUnit) {
                 TagResolver.Builder builder = TagResolver.builder();
                 addOwnerResolvers(builder, chest, backing, ownerName);
-                addEmptyItemResolvers(builder, formatMaxAmountOrSlots(backing, storageMaxAmount));
+                if (useEmptyLines || spec.storageUnitPlaceholders() || spec.containerPlaceholders()) {
+                    addStorageUnitResolvers(
+                            builder,
+                            service.plugin,
+                            compact,
+                            empty,
+                            storageMaxAmount,
+                            displayItem,
+                            displayAmount
+                    );
+                }
                 if (spec.salesPlaceholders()) {
                     addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
                 }
-                return service.renderLinesToJson(spec.emptyLines(), builder.build());
+                return service.renderLinesToJson(targetLines, builder.build());
             }
-            if (spec.staticLinesJson() != null) {
-                return spec.staticLinesJson();
-            }
-            TagResolver.Builder builder = TagResolver.builder();
-            addOwnerResolvers(builder, chest, backing, ownerName);
-            if (spec.itemPlaceholders()) {
-                String maxStr = formatMaxAmountOrSlots(backing, storageMaxAmount);
-                if (empty || displayItem == null || displayAmount == null) {
-                    addEmptyItemResolvers(builder, maxStr);
-                } else {
-                    String exactStr = NumberFormatUtil.formatExact(displayAmount);
-                    String formattedStr = compact ? NumberFormatUtil.formatCompact(displayAmount) : exactStr;
-                    builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(displayItem)))
-                            .resolver(Placeholder.unparsed("amount_exact", exactStr))
-                            .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
-                            .resolver(Placeholder.unparsed("max_amount", maxStr))
-                            .resolver(Placeholder.unparsed("total_items", formattedStr))
-                            .resolver(Placeholder.unparsed("occupied_slots", String.valueOf(occupiedSlots)));
-                }
-            }
-            if (spec.salesPlaceholders()) {
-                addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
-            }
-            return service.renderLinesToJson(spec.lines(), builder.build());
-        }
-
-        private String formatMaxAmountOrSlots(AbstractAetherChest backing, @Nullable BigInteger storageMaxAmount) {
-            if (backing instanceof StorageUnitChest) {
-                return StorageUnitChest.formatMaxAmount(service.plugin, storageMaxAmount);
-            }
-            return String.valueOf(((RegularAetherChest) backing).getTotalSlotCount());
+            String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
+            TagResolver resolver = buildRegularChestTagResolver(
+                    spec,
+                    cfg,
+                    compact,
+                    empty,
+                    regularTotalItems,
+                    occupiedSlots,
+                    ownerName,
+                    placerName,
+                    backing.getProfile().displayName(),
+                    curSalesScaled,
+                    curSalesItems
+            );
+            return service.renderLinesToJson(targetLines, resolver);
         }
 
         private void updateIconLocked(@Nullable ItemStack itemTemplate) {
@@ -753,25 +781,74 @@ public final class HologramService {
         ) {
             if (ownerName != null) {
                 String placer = chest == backing ? ownerName : chest.resolveOwnerDisplayName();
-                builder.resolver(Placeholder.unparsed("owner", ownerName))
-                        .resolver(Placeholder.unparsed("parent_owner", ownerName))
-                        .resolver(Placeholder.unparsed("placer", placer))
-                        .resolver(Placeholder.component("parent_name", backing.getProfile().displayName()));
+                addOwnerResolvers(builder, ownerName, placer, backing.getProfile().displayName());
             }
         }
 
-        private static void addEmptyItemResolvers(TagResolver.Builder builder, String maxAmountStr) {
-            builder.resolver(Placeholder.unparsed("item_name", "-"))
-                    .resolver(Placeholder.unparsed("amount_exact", "0"))
-                    .resolver(Placeholder.unparsed("amount_formatted", "0"))
-                    .resolver(Placeholder.unparsed("max_amount", maxAmountStr))
-                    .resolver(Placeholder.unparsed("total_items", "0"))
-                    .resolver(Placeholder.unparsed("occupied_slots", "0"));
+        private static void addOwnerResolvers(
+                TagResolver.Builder builder,
+                String ownerName,
+                String placerName,
+                @Nullable Component parentDisplayName
+        ) {
+            builder.resolver(Placeholder.unparsed("owner", ownerName))
+                    .resolver(Placeholder.unparsed("parent_owner", ownerName))
+                    .resolver(Placeholder.unparsed("placer", placerName))
+                    .resolver(Placeholder.component("parent_name", parentDisplayName != null ? parentDisplayName : Component.empty()));
+        }
+
+        private static void addStorageUnitResolvers(
+                TagResolver.Builder builder,
+                AetherChestsPlugin plugin,
+                boolean compact,
+                boolean empty,
+                @Nullable BigInteger storageMaxAmount,
+                @Nullable ItemStack displayItem,
+                @Nullable BigInteger displayAmount
+        ) {
+            String maxStr = StorageUnitChest.formatMaxAmount(plugin, storageMaxAmount);
+            if (empty || displayItem == null || displayAmount == null) {
+                builder.resolver(Placeholder.unparsed("item_name", "-"))
+                        .resolver(Placeholder.unparsed("amount_exact", "0"))
+                        .resolver(Placeholder.unparsed("amount_formatted", "0"))
+                        .resolver(Placeholder.unparsed("max_amount", maxStr))
+                        .resolver(Placeholder.unparsed("total_items", "0"))
+                        .resolver(Placeholder.unparsed("occupied_slots", "0"));
+                return;
+            }
+            String exactStr = NumberFormatUtil.formatExact(displayAmount);
+            String formattedStr = compact ? NumberFormatUtil.formatCompact(displayAmount) : exactStr;
+            builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(displayItem)))
+                    .resolver(Placeholder.unparsed("amount_exact", exactStr))
+                    .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
+                    .resolver(Placeholder.unparsed("max_amount", maxStr))
+                    .resolver(Placeholder.unparsed("total_items", formattedStr))
+                    .resolver(Placeholder.unparsed("occupied_slots", "1"));
+        }
+
+        private static void addRegularContainerResolvers(
+                TagResolver.Builder builder,
+                boolean compact,
+                boolean empty,
+                long totalItems,
+                int occupiedSlots
+        ) {
+            if (empty || totalItems <= 0L) {
+                builder.resolver(Placeholder.unparsed("total_items", "0"))
+                        .resolver(Placeholder.unparsed("occupied_slots", "0"));
+                return;
+            }
+            BigInteger totalBig = BigInteger.valueOf(totalItems);
+            String totalStr = compact
+                    ? NumberFormatUtil.formatCompact(totalBig)
+                    : NumberFormatUtil.formatExact(totalBig);
+            builder.resolver(Placeholder.unparsed("total_items", totalStr))
+                    .resolver(Placeholder.unparsed("occupied_slots", String.valueOf(occupiedSlots)));
         }
 
         private static void addSalesResolvers(
                 TagResolver.Builder builder,
-                PluginConfig.HologramConfig cfg,
+                MainConfig.HologramSettings cfg,
                 long scaledRevenue,
                 long itemCount,
                 boolean compact
@@ -871,7 +948,7 @@ public final class HologramService {
             this.lastTopologyVersion = curTopology;
             long epoch = ++this.scanEpoch;
 
-            PluginConfig.HologramConfig cfg = service.hologramConfig;
+            MainConfig.HologramSettings cfg = service.hologramConfig;
             int pcx = ((int) Math.floor(px)) >> 4;
             int pcz = ((int) Math.floor(pz)) >> 4;
             int chunkRadius = cfg.chunkRadius();

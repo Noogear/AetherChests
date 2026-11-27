@@ -58,7 +58,7 @@ public final class CraftEngineListener implements Listener {
         ChestProfile itemProfile = plugin.getChestManager().resolveProfileFromItem(handItem);
         Location loc = event.location();
 
-        if (!plugin.getPluginConfig().isAllowAdjacentSpecialChests()
+        if (!plugin.getPluginConfig().settings().allowAdjacentSpecialChests()
                 && BlockListener.hasSpecialChestNeighbor(plugin, loc.getBlock())) {
             event.setCancelled(true);
             BlockListener.notifyAdjacentSpecialChestBlocked(plugin, player);

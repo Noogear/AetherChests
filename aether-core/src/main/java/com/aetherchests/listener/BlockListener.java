@@ -92,7 +92,7 @@ public final class BlockListener implements Listener {
         Block placed = event.getBlockPlaced();
         ChestProfile profile = plugin.getChestManager().resolveProfileFromItem(event.getItemInHand());
         if (profile != null
-                && !plugin.getPluginConfig().isAllowAdjacentSpecialChests()
+                && !plugin.getPluginConfig().settings().allowAdjacentSpecialChests()
                 && hasSpecialChestNeighbor(plugin, placed)) {
             event.setCancelled(true);
             notifyAdjacentSpecialChestBlocked(plugin, event.getPlayer());
@@ -274,7 +274,7 @@ public final class BlockListener implements Listener {
                 plugin.getChestManager().resolvePlacementBlockAppearance(profile, parent);
         boolean useCustomBlock = appearance.isCustomBlock() && plugin.getCarrierBridge().isAvailable();
 
-        if (!plugin.getPluginConfig().isAllowAdjacentSpecialChests()
+        if (!plugin.getPluginConfig().settings().allowAdjacentSpecialChests()
                 && hasSpecialChestNeighbor(plugin, targetBlock)) {
             notifyAdjacentSpecialChestBlocked(plugin, player);
             return;
@@ -468,7 +468,7 @@ public final class BlockListener implements Listener {
     }
 
     private void handleExplosionBlocks(List<Block> blockList) {
-        int dropChance = plugin.getPluginConfig().getExplodeDropChance();
+        int dropChance = plugin.getPluginConfig().settings().explodeDropChance();
 
         for (Block block : List.copyOf(blockList)) {
             if (!ItemUtil.isContainerMaterial(block.getType()) || plugin.getCarrierBridge().isCustomChestBlock(block)) {

@@ -144,6 +144,6 @@ public final class SuctionService {
         return !item.isDead()
                 && item.isValid()
                 && item.canPlayerPickup()
-                && item.getPickupDelay() < plugin.getPluginConfig().getMaximumPickupDelay();
+                && item.getPickupDelay() < plugin.getPluginConfig().settings().maximumPickupDelay();
     }
 }

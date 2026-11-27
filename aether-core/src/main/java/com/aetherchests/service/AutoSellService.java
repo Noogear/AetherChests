@@ -69,7 +69,7 @@ public final class AutoSellService {
         }
 
         OfflinePlayer owner = Bukkit.getOfflinePlayer(backing.getPlacer());
-        String sellCommand = plugin.getPluginConfig().getSellCommand();
+        String sellCommand = plugin.getPluginConfig().settings().sellCommand();
 
         List<SlotItemSnapshot> candidates = collectSellCandidates(regular);
         if (candidates.isEmpty()) {
@@ -162,7 +162,7 @@ public final class AutoSellService {
             if (ItemUtil.isEmpty(itemStack)) {
                 return Optional.empty();
             }
-            BigDecimal unitPrice = plugin.getPluginConfig().getDefaultUnitPrice(itemStack.getType());
+            BigDecimal unitPrice = plugin.getPluginConfig().defaultUnitPrice(itemStack.getType());
             if (unitPrice == null || unitPrice.signum() <= 0) {
                 return Optional.empty();
             }

@@ -44,13 +44,37 @@ public record HologramSpec(
         List<String> emptyLines,
         List<String> invalidatedLines,
         boolean dynamicPlaceholders,
-        boolean itemPlaceholders,
+        boolean storageUnitPlaceholders,
+        boolean containerPlaceholders,
         boolean salesPlaceholders,
         boolean ownerPlaceholders,
         @Nullable String staticLinesJson,
         @Nullable String staticEmptyLinesJson,
         @Nullable String staticInvalidatedLinesJson
 ) {
+
+    private static final String[] STORAGE_UNIT_TOKENS = {
+            "{item_name}", "<item_name>",
+            "{amount_exact}", "<amount_exact>",
+            "{amount_formatted}", "<amount_formatted>",
+            "{max_amount}", "<max_amount>"
+    };
+    private static final String[] CONTAINER_SUMMARY_TOKENS = {
+            "{total_items}", "<total_items>",
+            "{occupied_slots}", "<occupied_slots>"
+    };
+    private static final String[] SALES_TOKENS = {
+            "{sales_window}", "<sales_window>",
+            "{sales_exact}", "<sales_exact>",
+            "{sales_items}", "<sales_items>",
+            "{sales_window_minutes}", "<sales_window_minutes>"
+    };
+    private static final String[] OWNER_TOKENS = {
+            "{owner}", "<owner>",
+            "{placer}", "<placer>",
+            "{parent_owner}", "<parent_owner>",
+            "{parent_name}", "<parent_name>"
+    };
 
     public static final int DEFAULT_BACKGROUND_COLOR = 0x40000000;
     public static final byte DEFAULT_TEXT_OPACITY = (byte) -1;
@@ -86,6 +110,7 @@ public record HologramSpec(
             List.of(),
             List.of(),
             List.of(),
+            false,
             false,
             false,
             false,
@@ -136,7 +161,7 @@ public record HologramSpec(
                     (byte) iconBillboard.ordinal(), (byte) iconDisplayTransform.ordinal(),
                     hideIconWhenEmpty, emptyIconMaterial,
                     List.of(), List.of(), List.of(),
-                    false, false, false, false,
+                    false, false, false, false, false,
                     null, null, null
             );
         }
@@ -149,9 +174,13 @@ public record HologramSpec(
         String joinedEmpty = String.join("\n", safeEmptyLines);
         String joinedInvalidated = String.join("\n", safeInvalidatedLines);
 
-        boolean linesItem = hasItemPlaceholders(joinedLines);
-        boolean emptyItem = hasItemPlaceholders(joinedEmpty);
-        boolean invItem = hasItemPlaceholders(joinedInvalidated);
+        boolean linesStorageUnit = hasStorageUnitPlaceholders(joinedLines);
+        boolean emptyStorageUnit = hasStorageUnitPlaceholders(joinedEmpty);
+        boolean invStorageUnit = hasStorageUnitPlaceholders(joinedInvalidated);
+
+        boolean linesContainer = hasContainerPlaceholders(joinedLines);
+        boolean emptyContainer = hasContainerPlaceholders(joinedEmpty);
+        boolean invContainer = hasContainerPlaceholders(joinedInvalidated);
 
         boolean linesSales = hasSalesPlaceholders(joinedLines);
         boolean emptySales = hasSalesPlaceholders(joinedEmpty);
@@ -161,9 +190,9 @@ public record HologramSpec(
         boolean emptyOwner = hasOwnerPlaceholders(joinedEmpty);
         boolean invOwner = hasOwnerPlaceholders(joinedInvalidated);
 
-        boolean linesDynamic = linesItem || linesSales || linesOwner;
-        boolean emptyDynamic = emptyItem || emptySales || emptyOwner;
-        boolean invDynamic = invItem || invSales || invOwner;
+        boolean linesDynamic = linesStorageUnit || linesContainer || linesSales || linesOwner;
+        boolean emptyDynamic = emptyStorageUnit || emptyContainer || emptySales || emptyOwner;
+        boolean invDynamic = invStorageUnit || invContainer || invSales || invOwner;
 
         boolean anyMutableDynamic = linesDynamic || emptyDynamic || invDynamic;
         boolean pureStaticLines = !linesDynamic;
@@ -208,7 +237,8 @@ public record HologramSpec(
                 safeEmptyLines,
                 safeInvalidatedLines,
                 anyMutableDynamic,
-                linesItem || emptyItem || invItem,
+                linesStorageUnit || emptyStorageUnit || invStorageUnit,
+                linesContainer || emptyContainer || invContainer,
                 linesSales || emptySales || invSales,
                 linesOwner || emptyOwner || invOwner,
                 staticMain,
@@ -245,39 +275,36 @@ public record HologramSpec(
         return flags;
     }
 
-    public static boolean hasItemPlaceholders(@Nullable String raw) {
-        if (raw == null || raw.isEmpty()) {
+    public static boolean containsAnyToken(@Nullable String raw, String[] lowerTokens) {
+        if (raw == null || raw.isEmpty() || lowerTokens == null || lowerTokens.length == 0) {
+            return false;
+        }
+        if (raw.indexOf('{') < 0 && raw.indexOf('<') < 0) {
             return false;
         }
         String lower = raw.toLowerCase(Locale.ROOT);
-        return lower.contains("{item_name}") || lower.contains("<item_name>")
-                || lower.contains("{amount_exact}") || lower.contains("<amount_exact>")
-                || lower.contains("{amount_formatted}") || lower.contains("<amount_formatted>")
-                || lower.contains("{max_amount}") || lower.contains("<max_amount>")
-                || lower.contains("{total_items}") || lower.contains("<total_items>")
-                || lower.contains("{occupied_slots}") || lower.contains("<occupied_slots>");
+        for (String token : lowerTokens) {
+            if (lower.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasStorageUnitPlaceholders(@Nullable String raw) {
+        return containsAnyToken(raw, STORAGE_UNIT_TOKENS);
+    }
+
+    public static boolean hasContainerPlaceholders(@Nullable String raw) {
+        return containsAnyToken(raw, CONTAINER_SUMMARY_TOKENS);
     }
 
     public static boolean hasSalesPlaceholders(@Nullable String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return false;
-        }
-        String lower = raw.toLowerCase(Locale.ROOT);
-        return lower.contains("{sales_window}") || lower.contains("<sales_window>")
-                || lower.contains("{sales_exact}") || lower.contains("<sales_exact>")
-                || lower.contains("{sales_items}") || lower.contains("<sales_items>")
-                || lower.contains("{sales_window_minutes}") || lower.contains("<sales_window_minutes>");
+        return containsAnyToken(raw, SALES_TOKENS);
     }
 
     public static boolean hasOwnerPlaceholders(@Nullable String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return false;
-        }
-        String lower = raw.toLowerCase(Locale.ROOT);
-        return lower.contains("{owner}") || lower.contains("<owner>")
-                || lower.contains("{placer}") || lower.contains("<placer>")
-                || lower.contains("{parent_owner}") || lower.contains("<parent_owner>")
-                || lower.contains("{parent_name}") || lower.contains("<parent_name>");
+        return containsAnyToken(raw, OWNER_TOKENS);
     }
 
     private static String toJson(Component component) {

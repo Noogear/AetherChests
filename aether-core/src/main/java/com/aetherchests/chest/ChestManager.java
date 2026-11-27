@@ -4,7 +4,7 @@ import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.chest.AetherChest;
 import com.aetherchests.api.chest.ChestType;
 import com.aetherchests.api.model.ChestProfile;
-import com.aetherchests.config.PluginConfig;
+import com.aetherchests.config.MainConfig;
 import com.aetherchests.platform.ChunkTickerHandle;
 import com.aetherchests.storage.ChestSnapshot;
 import com.aetherchests.storage.DatabaseService;
@@ -108,7 +108,7 @@ public final class ChestManager {
 
     private void reconcileLoadedLinks(Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded) {
         List<ChestSnapshot> reconciled = null;
-        PluginConfig.LinkedChestBreakAction breakAction = plugin.getPluginConfig().getLinkedChestConfig().onParentBreak();
+        MainConfig.LinkedChestBreakAction breakAction = plugin.getPluginConfig().linkedChest().onParentBreak();
 
         for (Map<BlockPosKey, UnloadedChestData> chunkMap : loaded.values()) {
             for (Map.Entry<BlockPosKey, UnloadedChestData> entry : chunkMap.entrySet()) {
@@ -123,7 +123,7 @@ public final class ChestManager {
                             .computeIfAbsent(parentPos, k -> ConcurrentHashMap.newKeySet())
                             .add(data.position());
                 } else {
-                    LinkState nextState = breakAction == PluginConfig.LinkedChestBreakAction.DESTROY
+                    LinkState nextState = breakAction == MainConfig.LinkedChestBreakAction.DESTROY
                             ? LinkState.PENDING_DESTROY
                             : LinkState.INVALIDATED;
                     UnloadedChestData updated = data.withLinkState(nextState);
@@ -151,7 +151,7 @@ public final class ChestManager {
 
     public void startAutoSaveTask() {
         stopAutoSaveTask();
-        long interval = plugin.getPluginConfig().getDatabaseConfig().autoSaveIntervalTicks();
+        long interval = plugin.getPluginConfig().database().autoSaveIntervalTicks();
         if (interval <= 0) {
             return;
         }
@@ -212,7 +212,7 @@ public final class ChestManager {
             base = createChestItem(linkedProfile, 1);
         }
 
-        PluginConfig.LinkedChestConfig cfg = plugin.getPluginConfig().getLinkedChestConfig();
+        MainConfig.LinkedChestSettings cfg = plugin.getPluginConfig().linkedChest();
         String ownerText = (parentOwnerName != null && !parentOwnerName.isBlank())
                 ? parentOwnerName
                 : AbstractAetherChest.UNKNOWN_OWNER_NAME;
@@ -251,7 +251,7 @@ public final class ChestManager {
             return false;
         }
         parent.refreshOwnerIfMatches(player);
-        if (plugin.getPluginConfig().getLinkedChestConfig().ownerOnlyPlace()
+        if (plugin.getPluginConfig().linkedChest().ownerOnlyPlace()
                 && !player.hasPermission("aetherchests.bypass.owner")
                 && !parent.isOwnedBy(player.getUniqueId())) {
             plugin.getMessageService().send(
@@ -446,7 +446,7 @@ public final class ChestManager {
             return null;
         }
         String id = itemStack.getPersistentDataContainer().get(ChestProfile.CHEST_PROFILE_KEY, PersistentDataType.STRING);
-        return id == null ? null : plugin.getPluginConfig().getProfile(id);
+        return id == null ? null : plugin.getPluginConfig().profile(id);
     }
 
     public AbstractAetherChest createAndPlaceChest(
@@ -714,13 +714,13 @@ public final class ChestManager {
         if (children == null || children.isEmpty()) {
             return;
         }
-        PluginConfig.LinkedChestBreakAction action = plugin.getPluginConfig().getLinkedChestConfig().onParentBreak();
+        MainConfig.LinkedChestBreakAction action = plugin.getPluginConfig().linkedChest().onParentBreak();
         List<ChestSnapshot> unloadedUpdates = new ArrayList<>();
 
         for (BlockPosKey childPos : List.copyOf(children)) {
             AbstractAetherChest activeChild = activeChests.get(childPos);
             if (activeChild instanceof LinkedAetherChest linked) {
-                if (action == PluginConfig.LinkedChestBreakAction.DESTROY) {
+                if (action == MainConfig.LinkedChestBreakAction.DESTROY) {
                     linked.markPendingDestroy();
                 } else {
                     linked.markInvalidated();
@@ -743,7 +743,7 @@ public final class ChestManager {
                 if (chunkMap != null) {
                     UnloadedChestData data = chunkMap.get(childPos);
                     if (data != null && data.profile().chestType() == ChestType.LINKED_CHEST) {
-                        LinkState nextState = action == PluginConfig.LinkedChestBreakAction.DESTROY
+                        LinkState nextState = action == MainConfig.LinkedChestBreakAction.DESTROY
                                 ? LinkState.PENDING_DESTROY
                                 : LinkState.INVALIDATED;
                         UnloadedChestData updated = data.withLinkState(nextState);
@@ -761,14 +761,14 @@ public final class ChestManager {
 
     private void applyParentBrokenOnLoadedChild(
             LinkedAetherChest linked,
-            PluginConfig.LinkedChestBreakAction action
+            MainConfig.LinkedChestBreakAction action
     ) {
         if (linked.isRemoved()) {
             return;
         }
         closeViewersSafely(linked);
         Location loc = linked.getPosition().toLocation();
-        if (action == PluginConfig.LinkedChestBreakAction.DESTROY) {
+        if (action == MainConfig.LinkedChestBreakAction.DESTROY) {
             if (loc != null && loc.isChunkLoaded()) {
                 Block block = loc.getBlock();
                 boolean custom = linked.isCustomCarrier() || plugin.getCarrierBridge().isCustomChestBlock(block);
@@ -1121,13 +1121,13 @@ public final class ChestManager {
     public void reloadProfiles() {
         plugin.getCarrierBridge().onProfileConfigReload();
         for (AbstractAetherChest resident : residentParents.values()) {
-            ChestProfile updated = plugin.getPluginConfig().getProfile(resident.getProfile().id());
+            ChestProfile updated = plugin.getPluginConfig().profile(resident.getProfile().id());
             if (updated != null && updated.chestType() == resident.getChestType()) {
                 resident.updateProfile(updated);
             }
         }
         for (AbstractAetherChest chest : activeChests.values()) {
-            ChestProfile updated = plugin.getPluginConfig().getProfile(chest.getProfile().id());
+            ChestProfile updated = plugin.getPluginConfig().profile(chest.getProfile().id());
             if (updated == null || updated.chestType() != chest.getChestType()) {
                 continue;
             }
