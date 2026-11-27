@@ -352,7 +352,7 @@ class AetherChestsUnitTest {
         assertEquals(4, blockPhases.size());
 
         SuctionService service = new SuctionService(null);
-        assertFalse(service.collectChunkItems(null, List.of()));
+        assertFalse(service.collectChunkItems(null, List.of(), null));
         assertFalse(service.collectNearbyItems(null, null, createSuctionProfile(true, false, 5, 5, 5)));
     }
 
@@ -1210,7 +1210,8 @@ class AetherChestsUnitTest {
                         background-color: '#80112233'
                         icon:
                           enabled: true
-                          offset-y: 1.2
+                          offset:
+                            y: 1.2
                           scale: 0.6
                           hide-when-empty: false
                           empty-material: BARRIER
@@ -1351,7 +1352,7 @@ class AetherChestsUnitTest {
                 ),
                 ChestProfile.SellSpec.DISABLED,
                 ChestProfile.InteractionSpec.DEFAULT,
-                new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of())
+                new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of(), com.aetherchests.api.model.HologramSpec.DISABLED)
         );
     }
 }

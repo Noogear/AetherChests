@@ -58,7 +58,10 @@ chests:
         view-range: 1.0
         icon:
           enabled: true
-          offset-y: 1.32            # 悬浮于箱顶/木桶顶上方 0.32 格，开盖与全方块均不穿模遮挡
+          offset:                   # 悬浮于箱顶/木桶顶上方 0.32 格，开盖与全方块均不穿模遮挡
+            x: 0.0
+            y: 1.32
+            z: 0.0
           scale: 0.45               # GROUND 模式下保持图标清晰且不遮挡上下方文字
           display-transform: GROUND # GROUND / FIXED / GUI / NONE
           billboard: CENTER
@@ -124,7 +127,10 @@ chests:
         view-range: 1.0
         icon:
           enabled: true
-          offset-y: 1.32
+          offset:
+            x: 0.0
+            y: 1.32
+            z: 0.0
           scale: 0.45
           display-transform: GROUND
           billboard: CENTER

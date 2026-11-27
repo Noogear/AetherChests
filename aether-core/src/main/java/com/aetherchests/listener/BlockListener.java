@@ -81,11 +81,7 @@ public final class BlockListener implements Listener {
     }
 
     public static void notifyAdjacentSpecialChestBlocked(AetherChestsPlugin plugin, Player player) {
-        plugin.getMessageService().sendWithFallback(
-                player,
-                "adjacent-special-chest-blocked",
-                "<prefix><red>不允许在特殊箱子的相邻六格（上下前后左右）内再放置特殊箱子。"
-        );
+        plugin.getMessageService().send(player, "adjacent-special-chest-blocked");
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)

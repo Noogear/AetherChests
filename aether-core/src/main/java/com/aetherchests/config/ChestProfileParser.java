@@ -58,7 +58,7 @@ public final class ChestProfileParser {
             "alignment", "view-range", "lines", "empty-lines", "invalidated-lines"
     );
     private static final Set<String> HOLOGRAM_ICON_KEYS = Set.of(
-            "enabled", "offset", "offset-y", "scale", "billboard",
+            "enabled", "offset", "scale", "billboard",
             "display-transform", "hide-when-empty", "empty-material"
     );
     private static final Set<String> OFFSET_KEYS = Set.of("x", "y", "z");
@@ -409,18 +409,10 @@ public final class ChestProfileParser {
                 ? holo.getLong("refresh-interval-ticks", -1L, 0L, 72000L)
                 : -1L;
 
-        double offsetX = 0.0;
-        double offsetY = 1.45;
-        double offsetZ = 0.0;
-        if (holo.isSection("offset")) {
-            ConfigSection off = holo.section("offset");
-            off.warnUnknownKeys(OFFSET_KEYS);
-            offsetX = off.getDouble("x", 0.0, -16.0, 16.0);
-            offsetY = off.getDouble("y", 1.45, -16.0, 16.0);
-            offsetZ = off.getDouble("z", 0.0, -16.0, 16.0);
-        } else if (holo.has("offset")) {
-            offsetY = holo.getDouble("offset", 1.45, -16.0, 16.0);
-        }
+        double[] textOffset = parseHologramOffset(holo, 1.45);
+        double offsetX = textOffset[0];
+        double offsetY = textOffset[1];
+        double offsetZ = textOffset[2];
 
         Display.Billboard billboard = holo.getEnum("billboard", Display.Billboard.class, Display.Billboard.CENTER);
         if (billboard == null) {
@@ -454,17 +446,10 @@ public final class ChestProfileParser {
         if (!iconSec.isEmpty()) {
             iconSec.warnUnknownKeys(HOLOGRAM_ICON_KEYS);
             iconEnabled = iconSec.getBoolean("enabled", false);
-            if (iconSec.isSection("offset")) {
-                ConfigSection iconOff = iconSec.section("offset");
-                iconOff.warnUnknownKeys(OFFSET_KEYS);
-                iconOffsetX = iconOff.getDouble("x", 0.0, -16.0, 16.0);
-                iconOffsetY = iconOff.getDouble("y", 1.15, -16.0, 16.0);
-                iconOffsetZ = iconOff.getDouble("z", 0.0, -16.0, 16.0);
-            } else if (iconSec.has("offset-y")) {
-                iconOffsetY = iconSec.getDouble("offset-y", 1.15, -16.0, 16.0);
-            } else if (iconSec.has("offset")) {
-                iconOffsetY = iconSec.getDouble("offset", 1.15, -16.0, 16.0);
-            }
+            double[] iconOffset = parseHologramOffset(iconSec, 1.15);
+            iconOffsetX = iconOffset[0];
+            iconOffsetY = iconOffset[1];
+            iconOffsetZ = iconOffset[2];
             iconScale = (float) iconSec.getDouble("scale", 0.55, 0.05, 16.0);
             Display.Billboard parsedIconBb = iconSec.getEnum("billboard", Display.Billboard.class, Display.Billboard.CENTER);
             if (parsedIconBb != null) {
@@ -528,6 +513,26 @@ public final class ChestProfileParser {
                 invalidatedLines,
                 componentRenderer
         );
+    }
+
+    private static double[] parseHologramOffset(ConfigSection parent, double defaultY) {
+        if (!parent.isSection("offset")) {
+            if (parent.has("offset")) {
+                parent.diagnostics().warn(
+                        parent.source(),
+                        parent.fullPath("offset"),
+                        "Expected section {x, y, z} for hologram offset; using defaults."
+                );
+            }
+            return new double[]{0.0, defaultY, 0.0};
+        }
+        ConfigSection off = parent.section("offset");
+        off.warnUnknownKeys(OFFSET_KEYS);
+        return new double[]{
+                off.getDouble("x", 0.0, -16.0, 16.0),
+                off.getDouble("y", defaultY, -16.0, 16.0),
+                off.getDouble("z", 0.0, -16.0, 16.0)
+        };
     }
 
     private static int parseArgbColor(ConfigSection section, String key, int defaultValue) {
@@ -596,9 +601,5 @@ public final class ChestProfileParser {
             return false;
         }
         return Bukkit.getServer() == null || material.isItem();
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 }

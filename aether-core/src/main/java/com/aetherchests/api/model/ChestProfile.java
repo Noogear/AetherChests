@@ -101,15 +101,6 @@ public record ChestProfile(
             List<ParticleSpec> openParticles,
             HologramSpec hologram
     ) {
-        public VisualSpec(
-                String titleMiniMessage,
-                Component titleComponent,
-                boolean overrideParentParticles,
-                List<ParticleSpec> idleParticles,
-                List<ParticleSpec> openParticles
-        ) {
-            this(titleMiniMessage, titleComponent, overrideParentParticles, idleParticles, openParticles, HologramSpec.DISABLED);
-        }
     }
 
     public ItemStack createItemStack(int amount) {

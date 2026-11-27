@@ -522,14 +522,6 @@ public final class PluginConfig {
             boolean requireParentContainerPermission,
             boolean ownerOnlyPlace
     ) {
-        public LinkedChestConfig(
-                LinkedChestBreakAction onParentBreak,
-                String boundItemName,
-                List<String> boundItemLore
-        ) {
-            this(onParentBreak, boundItemName, boundItemLore, true, true, true);
-        }
-
         public static final LinkedChestConfig DEFAULT = new LinkedChestConfig(
                 LinkedChestBreakAction.INVALIDATE,
                 "<gradient:#a855f7:#ec4899><bold>链接箱</bold></gradient> <dark_gray>(<green>已绑定</green>)",

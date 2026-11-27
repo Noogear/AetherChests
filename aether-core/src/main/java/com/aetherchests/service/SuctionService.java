@@ -45,10 +45,6 @@ public final class SuctionService {
         return false;
     }
 
-    public boolean collectChunkItems(@Nullable World world, @Nullable List<AbstractAetherChest> chests) {
-        return collectChunkItems(world, chests, null);
-    }
-
     public boolean collectChunkItems(
             @Nullable World world,
             @Nullable List<AbstractAetherChest> chests,

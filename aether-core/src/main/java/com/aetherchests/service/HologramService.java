@@ -2,7 +2,6 @@ package com.aetherchests.service;
 
 import com.aetherchests.AetherChestsPlugin;
 import com.aetherchests.api.chest.AetherChest;
-import com.aetherchests.api.model.ChestProfile;
 import com.aetherchests.api.model.HologramSpec;
 import com.aetherchests.chest.AbstractAetherChest;
 import com.aetherchests.chest.LinkedAetherChest;
@@ -209,21 +208,21 @@ public final class HologramService {
     }
 
     private void upsertChestEntry(AbstractAetherChest chest) {
-        ResolvedHologram resolved = resolveEffectiveSpec(chest);
+        HologramSpec spec = resolveEffectiveSpec(chest);
         BlockPosKey pos = chest.getPosition();
-        if (resolved == null) {
+        if (spec == null) {
             onChestRemoved(pos);
             return;
         }
 
-        if (resolved.spec.salesPlaceholders()) {
+        if (spec.salesPlaceholders()) {
             AbstractAetherChest backing = chest.resolveBackingChest();
             if (backing.getEffectiveProfile().sell().enabled()) {
                 backing.getOrCreateSalesTracker();
             }
         }
 
-        HologramEntry created = new HologramEntry(this, chest, resolved.displayProfile, resolved.spec);
+        HologramEntry created = new HologramEntry(this, chest, spec);
         HologramEntry replaced;
         synchronized (registryLock) {
             replaced = entriesByPos.put(pos, created);
@@ -320,30 +319,27 @@ public final class HologramService {
         }
     }
 
-    private @Nullable ResolvedHologram resolveEffectiveSpec(AbstractAetherChest chest) {
+    private @Nullable HologramSpec resolveEffectiveSpec(AbstractAetherChest chest) {
         if (chest instanceof LinkedAetherChest linked) {
-            ChestProfile ownProfile = linked.getProfile();
-            HologramSpec ownSpec = ownProfile.visuals().hologram();
+            HologramSpec ownSpec = linked.getProfile().visuals().hologram();
             if (linked.isLinkedInvalidated()) {
                 if (ownSpec.enabled() && (!ownSpec.invalidatedLines().isEmpty() || ownSpec.overrideParent())) {
-                    return new ResolvedHologram(ownProfile, ownSpec);
+                    return ownSpec;
                 }
                 return null;
             }
             if (ownSpec.overrideParent()) {
-                return hasRenderableContent(ownSpec) ? new ResolvedHologram(ownProfile, ownSpec) : null;
+                return hasRenderableContent(ownSpec) ? ownSpec : null;
             }
             AbstractAetherChest backing = linked.resolveBackingChest();
             if (backing != linked) {
-                ChestProfile parentProfile = backing.getProfile();
-                HologramSpec parentSpec = parentProfile.visuals().hologram();
-                return hasRenderableContent(parentSpec) ? new ResolvedHologram(parentProfile, parentSpec) : null;
+                HologramSpec parentSpec = backing.getProfile().visuals().hologram();
+                return hasRenderableContent(parentSpec) ? parentSpec : null;
             }
             return null;
         }
-        ChestProfile profile = chest.getProfile();
-        HologramSpec spec = profile.visuals().hologram();
-        return hasRenderableContent(spec) ? new ResolvedHologram(profile, spec) : null;
+        HologramSpec spec = chest.getProfile().visuals().hologram();
+        return hasRenderableContent(spec) ? spec : null;
     }
 
     private static boolean hasRenderableContent(@Nullable HologramSpec spec) {
@@ -385,9 +381,6 @@ public final class HologramService {
         return GsonComponentSerializer.gson().serialize(component);
     }
 
-    private record ResolvedHologram(ChestProfile displayProfile, HologramSpec spec) {
-    }
-
     private static final class HologramEntry {
 
         private static final int STATE_NONE = 0;
@@ -397,7 +390,6 @@ public final class HologramService {
 
         private final HologramService service;
         private final AbstractAetherChest chest;
-        private final ChestProfile displayProfile;
         private final HologramSpec spec;
 
         private final BlockPosKey pos;
@@ -440,12 +432,10 @@ public final class HologramService {
         HologramEntry(
                 HologramService service,
                 AbstractAetherChest chest,
-                ChestProfile displayProfile,
                 HologramSpec spec
         ) {
             this.service = service;
             this.chest = chest;
-            this.displayProfile = displayProfile;
             this.spec = spec;
 
             this.pos = chest.getPosition();
@@ -584,42 +574,19 @@ public final class HologramService {
                     updateIconLocked(empty ? null : view.storedTemplate());
                 }
 
-                String nextJson;
-                if (empty && spec.staticEmptyLinesJson() != null) {
-                    nextJson = spec.staticEmptyLinesJson();
-                } else if (empty && !spec.emptyLines().isEmpty()) {
-                    TagResolver.Builder builder = TagResolver.builder();
-                    addOwnerResolvers(builder, chest, backing, ownerName);
-                    addEmptyItemResolvers(builder, StorageUnitChest.formatMaxAmount(service.plugin, view.maxAmount()));
-                    if (spec.salesPlaceholders()) {
-                        addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
-                    }
-                    nextJson = service.renderLinesToJson(spec.emptyLines(), builder.build());
-                } else if (spec.staticLinesJson() != null) {
-                    nextJson = spec.staticLinesJson();
-                } else {
-                    TagResolver.Builder builder = TagResolver.builder();
-                    addOwnerResolvers(builder, chest, backing, ownerName);
-                    if (spec.itemPlaceholders()) {
-                        if (empty) {
-                            addEmptyItemResolvers(builder, StorageUnitChest.formatMaxAmount(service.plugin, view.maxAmount()));
-                        } else {
-                            String exactStr = NumberFormatUtil.formatExact(view.amount());
-                            String formattedStr = compact ? NumberFormatUtil.formatCompact(view.amount()) : exactStr;
-                            String maxStr = StorageUnitChest.formatMaxAmount(service.plugin, view.maxAmount());
-                            builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(view.storedTemplate())))
-                                    .resolver(Placeholder.unparsed("amount_exact", exactStr))
-                                    .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
-                                    .resolver(Placeholder.unparsed("max_amount", maxStr))
-                                    .resolver(Placeholder.unparsed("total_items", formattedStr))
-                                    .resolver(Placeholder.unparsed("occupied_slots", "1"));
-                        }
-                    }
-                    if (spec.salesPlaceholders()) {
-                        addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
-                    }
-                    nextJson = service.renderLinesToJson(spec.lines(), builder.build());
-                }
+                String nextJson = renderContainerLinesLocked(
+                        backing,
+                        cfg,
+                        compact,
+                        empty,
+                        view.maxAmount(),
+                        empty ? null : view.storedTemplate(),
+                        empty ? null : view.amount(),
+                        1,
+                        ownerName,
+                        curSalesScaled,
+                        curSalesItems
+                );
                 publishTextIfChangedLocked(nextJson);
                 return;
             }
@@ -646,48 +613,87 @@ public final class HologramService {
                 lastOwnerName = ownerName;
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
+                ItemStack primaryItem = (empty || !needsSummary) ? null : summary.primaryItem();
                 if (spec.iconEnabled()) {
-                    updateIconLocked(empty ? null : summary.primaryItem());
+                    updateIconLocked(primaryItem);
                 }
 
-                String nextJson;
-                if (empty && spec.staticEmptyLinesJson() != null) {
-                    nextJson = spec.staticEmptyLinesJson();
-                } else if (empty && !spec.emptyLines().isEmpty()) {
-                    TagResolver.Builder builder = TagResolver.builder();
-                    addOwnerResolvers(builder, chest, backing, ownerName);
-                    addEmptyItemResolvers(builder, String.valueOf(regular.getTotalSlotCount()));
-                    if (spec.salesPlaceholders()) {
-                        addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
-                    }
-                    nextJson = service.renderLinesToJson(spec.emptyLines(), builder.build());
-                } else if (spec.staticLinesJson() != null) {
-                    nextJson = spec.staticLinesJson();
-                } else {
-                    TagResolver.Builder builder = TagResolver.builder();
-                    addOwnerResolvers(builder, chest, backing, ownerName);
-                    if (spec.itemPlaceholders()) {
-                        if (empty || summary.primaryItem() == null) {
-                            addEmptyItemResolvers(builder, String.valueOf(regular.getTotalSlotCount()));
-                        } else {
-                            BigInteger totalBig = BigInteger.valueOf(summary.totalItems());
-                            String exactStr = NumberFormatUtil.formatExact(totalBig);
-                            String formattedStr = compact ? NumberFormatUtil.formatCompact(totalBig) : exactStr;
-                            builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(summary.primaryItem())))
-                                    .resolver(Placeholder.unparsed("amount_exact", exactStr))
-                                    .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
-                                    .resolver(Placeholder.unparsed("max_amount", String.valueOf(regular.getTotalSlotCount())))
-                                    .resolver(Placeholder.unparsed("total_items", formattedStr))
-                                    .resolver(Placeholder.unparsed("occupied_slots", String.valueOf(summary.occupiedSlots())));
-                        }
-                    }
-                    if (spec.salesPlaceholders()) {
-                        addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
-                    }
-                    nextJson = service.renderLinesToJson(spec.lines(), builder.build());
-                }
+                BigInteger totalBig = (spec.itemPlaceholders() && primaryItem != null)
+                        ? BigInteger.valueOf(summary.totalItems())
+                        : null;
+                String nextJson = renderContainerLinesLocked(
+                        backing,
+                        cfg,
+                        compact,
+                        empty,
+                        null,
+                        primaryItem,
+                        totalBig,
+                        needsSummary ? summary.occupiedSlots() : 0,
+                        ownerName,
+                        curSalesScaled,
+                        curSalesItems
+                );
                 publishTextIfChangedLocked(nextJson);
             }
+        }
+
+        private String renderContainerLinesLocked(
+                AbstractAetherChest backing,
+                PluginConfig.HologramConfig cfg,
+                boolean compact,
+                boolean empty,
+                @Nullable BigInteger storageMaxAmount,
+                @Nullable ItemStack displayItem,
+                @Nullable BigInteger displayAmount,
+                int occupiedSlots,
+                @Nullable String ownerName,
+                long curSalesScaled,
+                long curSalesItems
+        ) {
+            if (empty && spec.staticEmptyLinesJson() != null) {
+                return spec.staticEmptyLinesJson();
+            }
+            if (empty && !spec.emptyLines().isEmpty()) {
+                TagResolver.Builder builder = TagResolver.builder();
+                addOwnerResolvers(builder, chest, backing, ownerName);
+                addEmptyItemResolvers(builder, formatMaxAmountOrSlots(backing, storageMaxAmount));
+                if (spec.salesPlaceholders()) {
+                    addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+                }
+                return service.renderLinesToJson(spec.emptyLines(), builder.build());
+            }
+            if (spec.staticLinesJson() != null) {
+                return spec.staticLinesJson();
+            }
+            TagResolver.Builder builder = TagResolver.builder();
+            addOwnerResolvers(builder, chest, backing, ownerName);
+            if (spec.itemPlaceholders()) {
+                String maxStr = formatMaxAmountOrSlots(backing, storageMaxAmount);
+                if (empty || displayItem == null || displayAmount == null) {
+                    addEmptyItemResolvers(builder, maxStr);
+                } else {
+                    String exactStr = NumberFormatUtil.formatExact(displayAmount);
+                    String formattedStr = compact ? NumberFormatUtil.formatCompact(displayAmount) : exactStr;
+                    builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(displayItem)))
+                            .resolver(Placeholder.unparsed("amount_exact", exactStr))
+                            .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
+                            .resolver(Placeholder.unparsed("max_amount", maxStr))
+                            .resolver(Placeholder.unparsed("total_items", formattedStr))
+                            .resolver(Placeholder.unparsed("occupied_slots", String.valueOf(occupiedSlots)));
+                }
+            }
+            if (spec.salesPlaceholders()) {
+                addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+            }
+            return service.renderLinesToJson(spec.lines(), builder.build());
+        }
+
+        private String formatMaxAmountOrSlots(AbstractAetherChest backing, @Nullable BigInteger storageMaxAmount) {
+            if (backing instanceof StorageUnitChest) {
+                return StorageUnitChest.formatMaxAmount(service.plugin, storageMaxAmount);
+            }
+            return String.valueOf(((RegularAetherChest) backing).getTotalSlotCount());
         }
 
         private void updateIconLocked(@Nullable ItemStack itemTemplate) {

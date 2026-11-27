@@ -35,13 +35,57 @@
 - `prices.yml`：默认物品售卖价格表
 - `chests/`：箱子模板配置目录，可在其中修改或新增自定义箱子（含独立的外观、粒子与全息设置）
 
-### 全息常用占位符
+### 全息与模板占位符
 
-在各箱子模板的 `visuals.hologram.lines` 中可按需组合使用以下占位符：
+#### 1. 全息显示文本（`chests/*.yml` → `visuals.hologram.lines` / `empty-lines` / `invalidated-lines`）
 
-- **存储与容器**：`{item_name}`（物品名称）、`{amount_formatted}` / `{amount_exact}`（数量）、`{max_amount}`（存储上限）、`{total_items}`（总物品数）、`{occupied_slots}`（占用格数）
-- **售卖统计**：`{sales_window}` / `{sales_exact}`（最近窗口销售额）、`{sales_items}`（近期售出件数）、`{sales_window_minutes}`（统计窗口分钟数）
-- **归属与链接**：`{owner}` / `{placer}`、`{parent_owner}`、`{parent_name}`
+在全息行文本中同时支持 `{占位符}` 与 `<占位符>` 两种写法：
+
+- **物品与容器**
+  - `{item_name}`：当前展示物品名称（存储单元显示绑定物品，普通容器/收集箱/售卖箱显示数量最多的主要物品；空箱或无物品时显示 `-`）
+  - `{amount_exact}`：精确物品数量（带千分位分隔符；普通容器中为总件数；空箱时为 `0`）
+  - `{amount_formatted}`：格式化数量（随数字缩写设置自动显示为 `K`、`M` 等简写或精确值；空箱时为 `0`）
+  - `{max_amount}`：容量上限（存储单元显示存储数量上限，无上限时显示 `∞` 等全局无限标识；普通容器显示总格子数）
+  - `{total_items}`：容器内全部物品总件数（按数字格式化设置显示；空箱时为 `0`）
+  - `{occupied_slots}`：当前非空占用的格子数（非空存储单元为 `1`，空箱为 `0`）
+- **售卖统计**（配合自动售卖功能使用，统计最近滑窗时间内的售卖数据）
+  - `{sales_window}`：统计窗口内的总销售额（按格式化缩写显示）
+  - `{sales_exact}`：统计窗口内的精确总销售额（带小数与千分位分隔符，不缩写）
+  - `{sales_items}`：统计窗口内累计售出的物品总件数
+  - `{sales_window_minutes}`：当前售卖统计窗口的时长（分钟，按 `hologram.sales-window-seconds` 换算）
+- **归属与链接**
+  - `{owner}`：箱子主人名称（有效链接箱自动指向父箱主人名称）
+  - `{placer}`：当前方块实际放置者的玩家名称
+  - `{parent_owner}`：父箱主人名称（独立箱子与 `{owner}` 一致；链接箱失效时显示自身主人名称）
+  - `{parent_name}`：父箱模板显示名称（独立箱子显示自身模板显示名）
+
+#### 2. 容器界面标题（`chests/*.yml` → `visuals.title`）
+
+- **通用分页与归属**：`{page}`（当前页码）、`{pages}`（总页数）、`{owner}`（箱子主人名称，链接箱指向父箱主人）、`{placer}`（当前方块放置者名称）
+- **父箱与链接**：`{parent_name}`（父箱模板显示名称）、`{parent_owner}`（父箱主人名称），适用于链接箱与存储单元
+- **存储单元专属**：`{item_name}`（已绑定物品名，空时为 `-`）、`{amount_exact}`（精确数量）、`{amount_formatted}`（格式化数量）、`{max_amount}`（存储上限）
+
+### 主配置与消息占位符
+
+- **`config.yml` → `storage-unit-gui`（存储单元交互按钮）**
+  - `{max_amount}`：存储数量上限（可用于 `empty.lore` 与 `filled.lore`）
+  - `{item_name}`、`{amount_exact}`、`{amount_formatted}`：仅用于 `filled.name` 与 `filled.lore`，分别表示已绑定物品名称、精确数量与格式化数量
+- **`config.yml` → `linked-chest`（已绑定链接箱物品的 `bound-item-name` / `bound-item-lore`）**
+  - `{parent_name}`（父箱显示名称）、`{owner}` / `{parent_owner}`（父箱主人名称）、`{world}`（父箱所在世界）、`{x}` / `{y}` / `{z}`（父箱三维坐标）
+- **`config.yml` → `settings.sell-command`（控制台售卖命令回退）**
+  - `{player-name}`（收益玩家名）、`{price}`（本次售出发放金额）
+- **`messages.yml`（插件提示消息）**
+  - `<prefix>`：全局消息前缀（所有消息项通用）
+  - `{player}`：目标或触发操作玩家名（`invalid-player`、`chest-give-sender`）
+  - `{chest}`：输入的箱子模板 ID（`invalid-chest`）
+  - `{name}` / `{display}` / `{id}` / `{type}`：箱子显示名称、模板 ID 与箱子类型（放置、破坏、给予、`/ac list`、`/ac info`）
+  - `{amount}`：给予数量（`chest-give-sender`、`chest-give-receiver`）或售出件数（`sell-notify-line`）
+  - `{count}`：数量统计（`save-finished` 为保存变更箱子数，`list-header` 为已加载模板总数）
+  - `{key}` / `{value}`：`/ac info` 详情条目中的属性名与属性值（`info-line`）
+  - `{item}`：物品名称（用于 `storage-wrong-item` 与 `sell-notify-line`，支持 `<lang:{item}>` 写法进行客户端本地化展示）
+  - `{parent}` / `{world}` / `{x}` / `{y}` / `{z}`：绑定提示中父箱的显示名称与所在坐标（`linked-chest-bound`）
+  - `{owner}`：链接箱归属校验失败时提示的父箱主人名称（`linked-chest-not-owner`）
+  - `{price}` / `{total}`：自动售卖周期汇报中的单项收益（`sell-notify-line`）与本周期总收益（`sell-notify-footer`）
 
 ## 构建
 
