@@ -61,6 +61,8 @@ hologram:
   default-refresh-interval-ticks: 20
   # 售卖箱最近销售额统计窗口（单位：秒，默认 600 秒 = 10 分钟）
   sales-window-seconds: 600
+  # Display 实体客户端平滑插值时长（单位：tick，0 为禁用；由客户端 60fps 平滑补间）
+  interpolation-ticks: 2
 
 # 无限存储单元 5 格漏斗界面显示配置（支持 MiniMessage 与占位符）
 storage-unit-gui:

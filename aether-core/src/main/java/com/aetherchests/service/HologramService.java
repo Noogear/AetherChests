@@ -108,6 +108,7 @@ public final class HologramService {
 
     public void start() {
         MainConfig.HologramSettings cfg = plugin.getPluginConfig().hologram();
+        bridge.setInterpolationTicks(cfg.interpolationTicks());
         this.hologramConfig = cfg;
         boolean shouldActivate = bridge.isAvailable() && cfg.enabled();
         this.active = shouldActivate;

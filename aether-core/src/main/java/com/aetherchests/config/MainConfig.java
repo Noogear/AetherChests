@@ -265,15 +265,21 @@ public record MainConfig(
             @Comment("售卖箱最近销售额统计窗口（单位：秒）")
             @Range(min = 10, max = 86400, clamp = true)
             @Default("600")
-            int salesWindowSeconds
+            int salesWindowSeconds,
+
+            @Comment("Display 实体客户端平滑插值时长（单位：tick，0 为禁用）")
+            @Range(min = 0, max = 40, clamp = true)
+            @Default("2")
+            int interpolationTicks
     ) {
-        public static final HologramSettings DEFAULT = new HologramSettings(true, 24.0, 10, 20L, 600);
+        public static final HologramSettings DEFAULT = new HologramSettings(true, 24.0, 10, 20L, 600, 2);
 
         public HologramSettings {
             viewDistance = Math.max(2.0, viewDistance);
             scanIntervalTicks = Math.max(1, scanIntervalTicks);
             defaultRefreshIntervalTicks = Math.max(0L, defaultRefreshIntervalTicks);
             salesWindowSeconds = Math.max(10, salesWindowSeconds);
+            interpolationTicks = Math.max(0, interpolationTicks);
         }
 
         public double viewDistanceSq() {

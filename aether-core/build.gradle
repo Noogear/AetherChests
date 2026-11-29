@@ -17,6 +17,7 @@ dependencies {
     api 'com.aether:aether-runtime'
     api 'com.aether:aether-database'
     api 'com.aether:aether-command'
+    api 'com.aether:aether-hologram'
 
     compileOnly 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
     compileOnly('net.momirealms:craft-engine-core:26.10') {

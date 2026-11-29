@@ -19,6 +19,9 @@ public interface HologramBridge {
         return false;
     }
 
+    default void setInterpolationTicks(int ticks) {
+    }
+
     default int allocateEntityId() {
         return -1;
     }
