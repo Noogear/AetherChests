@@ -25,9 +25,6 @@ dependencies {
     compileOnly('net.momirealms:craft-engine-bukkit:26.10') {
         transitive = false
     }
-    compileOnly('dev.rosewood:rosestacker:1.5.42') {
-        transitive = false
-    }
     compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
 
     testImplementation 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'

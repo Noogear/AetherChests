@@ -14,10 +14,8 @@ allprojects {
         maven { url = 'https://repo.codemc.io/repository/maven-releases/' }
         mavenLocal {
             content {
-                includeModule('dev.rosewood', 'rosestacker')
                 includeGroup('com.aether')
             }
         }
-        maven { url = 'https://repo.rosewooddev.io/repository/public/' }
     }
 }
