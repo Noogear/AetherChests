@@ -26,9 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import com.aether.runtime.executor.BackgroundIoExecutor;
 import java.util.logging.Level;
 
 /**
@@ -39,7 +37,7 @@ public final class DatabaseService {
     private final JavaPlugin plugin;
     private final PluginConfig config;
 
-    private ExecutorService dbExecutor;
+    private BackgroundIoExecutor dbExecutor;
     private AetherDatabase database;
     private String tableName;
     private DatabaseType databaseType;
@@ -75,8 +73,8 @@ public final class DatabaseService {
         this.database = new AetherDatabase(plugin.getDataFolder().toPath(), libConfig, "AetherChestsPool");
         this.tableName = database.table("chests");
         this.dbExecutor = databaseType == DatabaseType.SQLITE
-                ? Executors.newSingleThreadExecutor(r -> daemonThread(r, "AetherChests-SQLite"))
-                : Executors.newFixedThreadPool(2, r -> daemonThread(r, "AetherChests-SQL"));
+                ? new BackgroundIoExecutor("AetherChests-SQLite", 1)
+                : new BackgroundIoExecutor("AetherChests-SQL", 2);
 
         this.database.initialize();
         createSchema();
@@ -301,15 +299,7 @@ public final class DatabaseService {
 
     public void close() {
         if (dbExecutor != null) {
-            dbExecutor.shutdown();
-            try {
-                if (!dbExecutor.awaitTermination(15, TimeUnit.SECONDS)) {
-                    dbExecutor.shutdownNow();
-                }
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                dbExecutor.shutdownNow();
-            }
+            dbExecutor.shutdownAndAwait(15_000L);
         }
         if (database != null) {
             database.close();
@@ -322,12 +312,6 @@ public final class DatabaseService {
             case MYSQL -> DatabaseType.MYSQL;
             case MARIADB -> DatabaseType.MARIADB;
         };
-    }
-
-    private static Thread daemonThread(Runnable r, String name) {
-        Thread t = new Thread(r, name);
-        t.setDaemon(true);
-        return t;
     }
 
     private static BlockPosKey parseOptionalPos(String raw) {

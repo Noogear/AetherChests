@@ -1,5 +1,6 @@
 package com.aetherchests.command;
 
+import com.aether.command.CommandHelpers;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.PaperDiagnostics;
@@ -41,42 +42,28 @@ public final class AetherCommands {
 
     public void register(Commands registrar) {
         var root = Commands.literal("aetherchests")
-                .requires(source -> source.getSender().hasPermission("aetherchests.admin"))
+                .requires(CommandHelpers.permission("aetherchests.admin"))
                 .then(Commands.literal("give")
-                        .requires(source -> source.getSender().hasPermission("aetherchests.give"))
+                        .requires(CommandHelpers.permission("aetherchests.give"))
                         .then(Commands.argument("target", ArgumentTypes.player())
                                 .then(Commands.argument("chest", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> {
-                                            for (ChestProfile profile : plugin.getPluginConfig().allProfiles()) {
-                                                if (profile.id().startsWith(builder.getRemainingLowerCase())) {
-                                                    builder.suggest(profile.id());
-                                                }
-                                            }
-                                            return builder.buildFuture();
-                                        })
+                                        .suggests((ctx, builder) -> CommandHelpers.suggestMatching(plugin.getPluginConfig().allProfiles().stream().map(ChestProfile::id).toList(), builder))
                                         .executes(ctx -> executeGive(ctx, 1))
                                         .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
                                                 .executes(ctx -> executeGive(ctx, IntegerArgumentType.getInteger(ctx, "amount")))))))
                 .then(Commands.literal("info")
-                        .requires(source -> source.getSender().hasPermission("aetherchests.info"))
+                        .requires(CommandHelpers.permission("aetherchests.info"))
                         .then(Commands.argument("chest", StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    for (ChestProfile profile : plugin.getPluginConfig().allProfiles()) {
-                                        if (profile.id().startsWith(builder.getRemainingLowerCase())) {
-                                            builder.suggest(profile.id());
-                                        }
-                                    }
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> CommandHelpers.suggestMatching(plugin.getPluginConfig().allProfiles().stream().map(ChestProfile::id).toList(), builder))
                                 .executes(this::executeInfo)))
                 .then(Commands.literal("list")
-                        .requires(source -> source.getSender().hasPermission("aetherchests.list"))
+                        .requires(CommandHelpers.permission("aetherchests.list"))
                         .executes(this::executeList))
                 .then(Commands.literal("reload")
-                        .requires(source -> source.getSender().hasPermission("aetherchests.reload"))
+                        .requires(CommandHelpers.permission("aetherchests.reload"))
                         .executes(this::executeReload))
                 .then(Commands.literal("save")
-                        .requires(source -> source.getSender().hasPermission("aetherchests.save"))
+                        .requires(CommandHelpers.permission("aetherchests.save"))
                         .executes(this::executeSave));
 
         registrar.register(root.build(), "AetherChests 管理命令", List.of("ac"));
