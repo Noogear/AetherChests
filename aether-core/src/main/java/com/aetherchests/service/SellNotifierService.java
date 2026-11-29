@@ -1,7 +1,7 @@
 package com.aetherchests.service;
 
 import com.aetherchests.AetherChestsPlugin;
-import com.aetherchests.util.NumberFormatUtil;
+import com.aether.common.format.NumberFormatUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;

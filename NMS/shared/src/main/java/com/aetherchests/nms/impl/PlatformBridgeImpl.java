@@ -12,7 +12,7 @@ import com.aetherchests.platform.PageContainer;
 import com.aetherchests.platform.SuctionBounds;
 import com.aetherchests.platform.SuctionWorkspaceHandle;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.ChunkKey;
+import com.aether.runtime.spatial.ChunkKey;
 import io.papermc.paper.adventure.PaperAdventure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;

@@ -2,7 +2,7 @@ package com.aetherchests.platform;
 
 import com.aetherchests.chest.AbstractAetherChest;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.ChunkKey;
+import com.aether.runtime.spatial.ChunkKey;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.World;

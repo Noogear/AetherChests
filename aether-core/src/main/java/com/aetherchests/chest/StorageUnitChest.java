@@ -15,7 +15,7 @@ import com.aetherchests.storage.LinkState;
 import com.aetherchests.storage.UnloadedChestData;
 import com.aetherchests.util.BlockPosKey;
 import com.aetherchests.util.ItemUtil;
-import com.aetherchests.util.NumberFormatUtil;
+import com.aether.common.format.NumberFormatUtil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;

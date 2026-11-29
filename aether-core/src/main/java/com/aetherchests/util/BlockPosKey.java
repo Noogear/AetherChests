@@ -1,5 +1,7 @@
 package com.aetherchests.util;
 
+import com.aether.runtime.spatial.ChunkKey;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;

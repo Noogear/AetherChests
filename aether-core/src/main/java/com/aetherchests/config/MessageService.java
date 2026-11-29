@@ -19,18 +19,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Adventure MiniMessage localization and component rendering service backed by {@code aether-config}
- * {@link ConfigHandle}, supporting both MiniMessage tags ({@code <key>}) and curly-brace placeholders ({@code {key}}).
+ * {@link ConfigHandle}, using a single-pass zero-regex placeholder normalizer.
  */
 public final class MessageService {
 
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
-    private static final Pattern BRACE_PLACEHOLDER_PATTERN = Pattern.compile("\\{([a-zA-Z0-9_-]+)}");
-    private static final Pattern LANG_BRACE_PATTERN = Pattern.compile("<lang:\\{([a-zA-Z0-9_-]+)}>");
 
     private final @Nullable ConfigHandle<MessagesConfig> handle;
     private volatile Map<String, String> messages;
@@ -116,43 +112,59 @@ public final class MessageService {
         return lines.stream().map(line -> deserialize(line, extraResolvers)).toList();
     }
 
+    /**
+     * Single-pass zero-regex scanner converting known {@code {key}} and {@code <lang:{key}>} tokens
+     * into MiniMessage {@code <key>} tags while preserving unknown literal braces.
+     */
     private static String normalizePlaceholders(String input, TagResolver resolver) {
         if (input.indexOf('{') < 0) {
             return input;
         }
-
-        String intermediate = input;
-        if (intermediate.contains("<lang:{")) {
-            Matcher langMatcher = LANG_BRACE_PATTERN.matcher(intermediate);
-            if (langMatcher.find()) {
-                StringBuilder sb = new StringBuilder(intermediate.length());
-                do {
-                    String rawKey = langMatcher.group(1);
-                    String lowerKey = rawKey.toLowerCase(Locale.ROOT);
-                    String replacement = resolver.has(lowerKey)
-                            ? "<" + lowerKey + ">"
-                            : langMatcher.group(0);
-                    langMatcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
-                } while (langMatcher.find());
-                langMatcher.appendTail(sb);
-                intermediate = sb.toString();
+        int len = input.length();
+        StringBuilder out = new StringBuilder(len);
+        int i = 0;
+        while (i < len) {
+            if (input.startsWith("<lang:{", i)) {
+                int start = i + 7;
+                int end = start;
+                while (end < len && isPlaceholderChar(input.charAt(end))) {
+                    end++;
+                }
+                if (end > start && end + 1 < len && input.charAt(end) == '}' && input.charAt(end + 1) == '>') {
+                    String lowerKey = input.substring(start, end).toLowerCase(Locale.ROOT);
+                    if (resolver.has(lowerKey)) {
+                        out.append('<').append(lowerKey).append('>');
+                        i = end + 2;
+                        continue;
+                    }
+                }
             }
+            if (input.charAt(i) == '{') {
+                int start = i + 1;
+                int end = start;
+                while (end < len && isPlaceholderChar(input.charAt(end))) {
+                    end++;
+                }
+                if (end > start && end < len && input.charAt(end) == '}') {
+                    String lowerKey = input.substring(start, end).toLowerCase(Locale.ROOT);
+                    if (resolver.has(lowerKey)) {
+                        out.append('<').append(lowerKey).append('>');
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+            out.append(input.charAt(i));
+            i++;
         }
-
-        Matcher matcher = BRACE_PLACEHOLDER_PATTERN.matcher(intermediate);
-        if (!matcher.find()) {
-            return intermediate;
-        }
-        StringBuilder out = new StringBuilder(intermediate.length());
-        do {
-            String rawKey = matcher.group(1);
-            String lowerKey = rawKey.toLowerCase(Locale.ROOT);
-            String replacement = resolver.has(lowerKey)
-                    ? "<" + lowerKey + ">"
-                    : matcher.group(0);
-            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
-        } while (matcher.find());
-        matcher.appendTail(out);
         return out.toString();
+    }
+
+    private static boolean isPlaceholderChar(char c) {
+        return (c >= 'a' && c <= 'z')
+                || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9')
+                || c == '_'
+                || c == '-';
     }
 }

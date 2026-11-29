@@ -55,7 +55,7 @@ tasks.named('shadowJar') {
         exclude(dependency('org.yaml:snakeyaml'))
     }
     relocate('com.zaxxer.hikari', 'com.aetherchests.libs.hikari')
-    relocate('com.aether.config', 'com.aetherchests.libs.config')
+    relocate('com.aether', 'com.aetherchests.libs.aether')
     manifest {
         attributes('Paperweight-Mappings-Namespace': 'mojang')
     }

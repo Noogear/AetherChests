@@ -11,7 +11,7 @@ import com.aetherchests.storage.ChestSnapshot;
 import com.aetherchests.storage.LinkState;
 import com.aetherchests.storage.UnloadedChestData;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.InventorySerializer;
+import com.aether.common.item.InventorySerializer;
 import com.aetherchests.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;

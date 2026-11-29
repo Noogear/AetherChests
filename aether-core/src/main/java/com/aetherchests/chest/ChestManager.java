@@ -11,7 +11,7 @@ import com.aetherchests.storage.DatabaseService;
 import com.aetherchests.storage.LinkState;
 import com.aetherchests.storage.UnloadedChestData;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.ChunkKey;
+import com.aether.runtime.spatial.ChunkKey;
 import com.aetherchests.util.ItemUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;

@@ -6,7 +6,7 @@ import com.aetherchests.chest.AbstractAetherChest;
 import com.aetherchests.config.MainConfig;
 import com.aetherchests.platform.ChunkTickerHandle;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.ChunkKey;
+import com.aether.runtime.spatial.ChunkKey;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

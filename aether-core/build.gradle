@@ -9,9 +9,15 @@ java {
 }
 
 dependencies {
-    api 'com.aether:aether-config-core:2.0.0-SNAPSHOT'
-    api 'com.aether:aether-config-yaml:2.0.0-SNAPSHOT'
-    api 'com.aether:aether-config-paper:2.0.0-SNAPSHOT'
+    api platform('com.aether:aether-bom:1.0.0-SNAPSHOT')
+    api 'com.aether:aether-config-core'
+    api 'com.aether:aether-config-yaml'
+    api 'com.aether:aether-config-paper'
+    api 'com.aether:aether-common'
+    api 'com.aether:aether-runtime'
+    api 'com.aether:aether-database'
+    api 'com.aether:aether-command'
+
     compileOnly 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
     compileOnly('net.momirealms:craft-engine-core:26.10') {
         transitive = false
@@ -23,9 +29,6 @@ dependencies {
         transitive = false
     }
     compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
-    implementation('com.zaxxer:HikariCP:6.2.1') {
-        exclude group: 'org.slf4j', module: 'slf4j-api'
-    }
 
     testImplementation 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'

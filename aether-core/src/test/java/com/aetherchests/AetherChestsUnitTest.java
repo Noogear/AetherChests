@@ -25,9 +25,9 @@ import com.aetherchests.storage.ChestSnapshot;
 import com.aetherchests.storage.LinkState;
 import com.aetherchests.storage.UnloadedChestData;
 import com.aetherchests.util.BlockPosKey;
-import com.aetherchests.util.ChunkKey;
+import com.aether.runtime.spatial.ChunkKey;
 import com.aetherchests.util.ItemUtil;
-import com.aetherchests.util.NumberFormatUtil;
+import com.aether.common.format.NumberFormatUtil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -1052,7 +1052,7 @@ class AetherChestsUnitTest {
 
     @Test
     void slidingSalesTrackerAggregatesAndExpiresWindowAccurately() {
-        com.aetherchests.service.SlidingSalesTracker tracker = new com.aetherchests.service.SlidingSalesTracker();
+        com.aether.common.metrics.SlidingSalesTracker tracker = new com.aether.common.metrics.SlidingSalesTracker();
         long windowMs = 600_000L; // 10 minutes -> 10s per bucket
         long[] out = new long[2];
 
@@ -1062,13 +1062,13 @@ class AetherChestsUnitTest {
 
         tracker.queryWindow(1_305_000L, windowMs, out);
         assertEquals(0, new java.math.BigDecimal("650.0000").compareTo(
-                com.aetherchests.service.SlidingSalesTracker.fromScaledRevenue(out[0])));
+                com.aether.common.metrics.SlidingSalesTracker.fromScaledRevenue(out[0])));
         assertEquals(35L, out[1]);
 
         // After 10 minutes from the first two sales, only the 1_300_000 sale remains.
         tracker.queryWindow(1_610_000L, windowMs, out);
         assertEquals(0, new java.math.BigDecimal("500.0000").compareTo(
-                com.aetherchests.service.SlidingSalesTracker.fromScaledRevenue(out[0])));
+                com.aether.common.metrics.SlidingSalesTracker.fromScaledRevenue(out[0])));
         assertEquals(20L, out[1]);
 
         // After 10 minutes past the last sale, window returns 0.
