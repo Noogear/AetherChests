@@ -11,7 +11,7 @@ import java.util.Map;
  */
 @Header("AetherChests 本地化消息配置（支持 MiniMessage 与 {占位符}）")
 public record MessagesConfig(
-        @Default("<dark_gray>[<gradient:#38bdf8:#818cf8><bold>AetherChests</bold></gradient><dark_gray>] ")
+        @Default("<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> ")
         String prefix,
 
         @Default("<prefix><red>你没有权限执行此操作。")
@@ -50,13 +50,13 @@ public record MessagesConfig(
         @Default("<prefix><green>保存完成，本次共提交 <yellow>{count}</yellow> 个变更箱子。")
         String saveFinished,
 
-        @Default("<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>已加载箱子模板 ({count})</bold></gradient> <dark_gray>──────")
+        @Default("<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 ({count})</gradient> <dark_gray>──────")
         String listHeader,
 
         @Default("<gray>- <aqua>{id}</aqua> <dark_gray>(<white>{type}</white>) <gray>→ {display}")
         String listEntry,
 
-        @Default("<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>箱子模板详情: {id}</bold></gradient> <dark_gray>──────")
+        @Default("<dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: {id}</gradient> <dark_gray>──────")
         String infoHeader,
 
         @Default("<gray>{key}: <white>{value}")
@@ -95,18 +95,18 @@ public record MessagesConfig(
         @Default("<prefix><red>你在此领地或空岛没有权限操作该箱子。")
         String protectionNoPermission,
 
-        @Default("<dark_gray>────── <gradient:#ec4899:#f472b6><bold>自动售卖箱收益汇总</bold></gradient> <dark_gray>──────")
+        @Default("<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────")
         String sellNotifyHeader,
 
         @Default("<gray>- <white>{item}</white> <gray>x<yellow>{amount}</yellow> → <green>+{price}</green>")
         String sellNotifyLine,
 
-        @Default("<dark_gray>└─ <gray>本周期总收益: <gold><bold>+{total}</bold></gold>")
+        @Default("<dark_gray>└─ <gray>本周期总收益: <gold>+{total}</gold>")
         String sellNotifyFooter
 ) {
 
     public static final MessagesConfig DEFAULT = new MessagesConfig(
-            "<dark_gray>[<gradient:#38bdf8:#818cf8><bold>AetherChests</bold></gradient><dark_gray>] ",
+            "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> ",
             "<prefix><red>你没有权限执行此操作。",
             "<prefix><red>该命令仅限玩家在游戏内执行。",
             "<prefix><red>找不到在线玩家: <white>{player}",
@@ -119,9 +119,9 @@ public record MessagesConfig(
             "<prefix><green>配置文件与消息已成功重载。",
             "<prefix><gray>正在将所有待保存箱子数据异步写入数据库...",
             "<prefix><green>保存完成，本次共提交 <yellow>{count}</yellow> 个变更箱子。",
-            "<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>已加载箱子模板 ({count})</bold></gradient> <dark_gray>──────",
+            "<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 ({count})</gradient> <dark_gray>──────",
             "<gray>- <aqua>{id}</aqua> <dark_gray>(<white>{type}</white>) <gray>→ {display}",
-            "<dark_gray>────── <gradient:#38bdf8:#818cf8><bold>箱子模板详情: {id}</bold></gradient> <dark_gray>──────",
+            "<dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: {id}</gradient> <dark_gray>──────",
             "<gray>{key}: <white>{value}",
             "<dark_gray>──────────────────────────────────",
             "<prefix><red>特殊箱子不允许与相邻箱子合并为大箱子。",
@@ -134,9 +134,9 @@ public record MessagesConfig(
             "<prefix><red>该链接箱所关联的父箱已被破坏，链接已失效。",
             "<prefix><red>只有父箱主人 <white>{owner}</white> 才能绑定或放置此链接箱。",
             "<prefix><red>你在此领地或空岛没有权限操作该箱子。",
-            "<dark_gray>────── <gradient:#ec4899:#f472b6><bold>自动售卖箱收益汇总</bold></gradient> <dark_gray>──────",
+            "<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────",
             "<gray>- <white>{item}</white> <gray>x<yellow>{amount}</yellow> → <green>+{price}</green>",
-            "<dark_gray>└─ <gray>本周期总收益: <gold><bold>+{total}</bold></gold>"
+            "<dark_gray>└─ <gray>本周期总收益: <gold>+{total}</gold>"
     );
 
     public MessagesConfig {
