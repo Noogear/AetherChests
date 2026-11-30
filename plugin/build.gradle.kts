@@ -57,7 +57,8 @@ extra["aetherMojangManifest"] = true
 
 val dualPackagingScript = listOf(
     rootProject.projectDir.resolve(".ci-aetherlib/gradle/aether-dual-packaging.gradle"),
-    rootProject.projectDir.parentFile.resolve("AetherLib/gradle/aether-dual-packaging.gradle")
+    rootProject.projectDir.parentFile.resolve("AetherLib/gradle/aether-dual-packaging.gradle"),
+    file(System.getProperty("user.home")).resolve(".m2/repository/com/aether/aether-bom/1.0.0-SNAPSHOT/aether-dual-packaging.gradle")
 ).firstOrNull { it.exists() }
-    ?: error("Cannot locate AetherLib/gradle/aether-dual-packaging.gradle in .ci-aetherlib or ../AetherLib")
+    ?: error("Cannot locate aether-dual-packaging.gradle in .ci-aetherlib, ../AetherLib, or mavenLocal")
 apply(from = dualPackagingScript)
