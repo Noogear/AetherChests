@@ -27,6 +27,9 @@ import java.util.List;
 @Version(value = 1, key = "config-version", autoBackup = true)
 public record MainConfig(
         @Comment("数据库存储配置（支持 SQLITE / MYSQL / MARIADB）")
+        @Default("zh_CN")
+        String locale,
+
         DatabaseSettings database,
 
         @Comment("全局运行参数")
@@ -48,6 +51,7 @@ public record MainConfig(
 ) {
 
     public MainConfig {
+        if (locale == null || locale.isBlank()) { locale = "zh_CN"; }
         if (database == null) {
             database = DatabaseSettings.DEFAULT;
         }
@@ -110,7 +114,7 @@ public record MainConfig(
             String password,
 
             @Default("aether_")
-            String prefix,
+            String tablePrefix,
 
             @Default("false")
             boolean useSsl,
@@ -131,6 +135,8 @@ public record MainConfig(
             @Default("false")
             boolean deleteInvalidWorld
     ) {
+        public String prefix() { return tablePrefix; }
+
         public static final DatabaseSettings DEFAULT = new DatabaseSettings(
                 DatabaseType.SQLITE,
                 "localhost",
@@ -162,8 +168,8 @@ public record MainConfig(
             if (password == null) {
                 password = "password";
             }
-            if (prefix == null) {
-                prefix = "aether_";
+            if (tablePrefix == null) {
+                tablePrefix = "aether_";
             }
         }
     }

@@ -5,7 +5,7 @@ api-version: '1.21.4'
 folia-supported: true
 authors:
   - AetherChests
-description: Modernized infinite storage units, auto-suction chests and particle chests for Paper & Folia 1.21.4+
+description: 适配 Paper & Folia 1.21.4+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
 
 dependencies:
   server:

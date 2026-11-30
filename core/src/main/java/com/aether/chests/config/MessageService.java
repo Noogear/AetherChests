@@ -35,12 +35,22 @@ public final class MessageService {
             Path dataDirectory,
             ResourceProvider resourceProvider
     ) {
+        this(configManager, dataDirectory, resourceProvider, AetherDataLayout.DEFAULT_LOCALE);
+    }
+
+    public MessageService(
+            ConfigManager configManager,
+            Path dataDirectory,
+            ResourceProvider resourceProvider,
+            @Nullable String locale
+    ) {
         AetherDataLayout layout = AetherDataLayout.of(dataDirectory);
+        String resolved = AetherDataLayout.normalizeLocale(locale);
         this.delegate = new AetherMessageService<>(
                 configManager,
-                layout.langFile(AetherDataLayout.DEFAULT_LOCALE),
+                layout.langFile(resolved),
                 resourceProvider,
-                layout.langResource(AetherDataLayout.DEFAULT_LOCALE),
+                layout.langResource(resolved),
                 MessagesConfig.class,
                 MessagesConfig.DEFAULT,
                 MessagesConfig::toMap,

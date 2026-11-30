@@ -64,9 +64,28 @@ public final class AetherCommands {
                         .executes(this::executeReload))
                 .then(Commands.literal("save")
                         .requires(CommandHelpers.permission("aetherchests.save"))
-                        .executes(this::executeSave));
+                        .executes(this::executeSave))
+                .then(Commands.literal("status")
+                        .requires(CommandHelpers.permission("aetherchests.admin"))
+                        .executes(this::executeStatus));
 
         registrar.register(root.build(), "AetherChests 管理命令", List.of("ac"));
+    }
+
+
+    private int executeStatus(CommandContext<CommandSourceStack> ctx) {
+        CommandSender sender = ctx.getSource().getSender();
+        String nms = plugin.getNmsBridge() != null ? plugin.getNmsBridge().getClass().getSimpleName() : "none";
+        sender.sendMessage(plugin.getMessageService().deserialize(
+                "<dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests 运行状态</gradient> <dark_gray>──────"
+        ));
+        sender.sendMessage(plugin.getMessageService().deserialize(
+                "<gray>活跃箱子: <aqua>" + plugin.getChestManager().getActiveChests().size()
+                        + "</aqua> <dark_gray>| <gray>箱子模板: <yellow>" + plugin.getPluginConfig().allProfiles().size()
+                        + "</yellow> <dark_gray>| <gray>数据库: <white>" + plugin.getPluginConfig().main().database().type()
+                        + "</white> <dark_gray>| <gray>NMS: <green>" + nms + "</green>"
+        ));
+        return Command.SINGLE_SUCCESS;
     }
 
     private int executeGive(CommandContext<CommandSourceStack> ctx, int amount) throws CommandSyntaxException {

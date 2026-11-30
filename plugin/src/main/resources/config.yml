@@ -4,6 +4,8 @@
 #   内置价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录   #
 ############################################################
 
+locale: 'zh_CN'
+
 database:
   # 支持: SQLITE / MYSQL / MARIADB
   type: SQLITE
@@ -12,7 +14,7 @@ database:
   database: 'aetherchests'
   username: 'root'
   password: 'password'
-  prefix: 'aether_'
+  table-prefix: 'aether_'
   use-ssl: false
   allow-public-key-retrieval: true
   max-pool-size: 8
