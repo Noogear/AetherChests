@@ -1,0 +1,55 @@
+name: AetherChests
+version: '${version}'
+main: com.aether.chests.AetherChestsPlugin
+api-version: '1.21.4'
+folia-supported: true
+authors:
+  - AetherChests
+description: Modernized infinite storage units, auto-suction chests and particle chests for Paper & Folia 1.21.4+
+
+dependencies:
+  server:
+    CraftEngine:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    RoseStacker:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    packetevents:
+      load: BEFORE
+      required: false
+      join-classpath: true
+
+permissions:
+  aetherchests.admin:
+    description: Grants access to all AetherChests commands
+    default: op
+    children:
+      aetherchests.give: true
+      aetherchests.info: true
+      aetherchests.list: true
+      aetherchests.reload: true
+      aetherchests.save: true
+  aetherchests.give:
+    description: Give custom chests to players
+    default: op
+  aetherchests.info:
+    description: Inspect chest profile details
+    default: op
+  aetherchests.list:
+    description: List registered chest profiles
+    default: op
+  aetherchests.reload:
+    description: Reload AetherChests configuration
+    default: op
+  aetherchests.save:
+    description: Manually flush dirty chests to database
+    default: op
+  aetherchests.bypass.owner:
+    description: Bypass linked chest owner checks
+    default: false
+  aetherchests.bypass.protection:
+    description: Bypass territory/skyblock protection probes in AetherChests
+    default: false

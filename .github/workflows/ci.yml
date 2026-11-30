@@ -72,7 +72,7 @@ jobs:
       - name: Run tests and build plugin jar
         run: |
           chmod +x gradlew
-          ./gradlew check :aether-plugin:shadowJar \
+          ./gradlew check :plugin:shadowJar \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
             --no-daemon --stacktrace
@@ -82,8 +82,8 @@ jobs:
         with:
           name: AetherChests-jar
           path: |
-            aether-plugin/build/libs/AetherChests-*.jar
-            !aether-plugin/build/libs/*-plain.jar
+            plugin/build/libs/AetherChests-*.jar
+            !plugin/build/libs/*-plain.jar
           if-no-files-found: error
           retention-days: 7
 

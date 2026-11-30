@@ -97,7 +97,7 @@ jobs:
       - name: Build and verify release jar
         run: |
           chmod +x gradlew
-          ./gradlew clean check :aether-plugin:shadowJar \
+          ./gradlew clean check :plugin:shadowJar \
             -Pversion="${{ steps.meta.outputs.version }}" \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
@@ -107,10 +107,10 @@ jobs:
         shell: bash
         run: |
           JAR_NAME="AetherChests-${{ steps.meta.outputs.version }}.jar"
-          JAR_PATH="aether-plugin/build/libs/${JAR_NAME}"
+          JAR_PATH="plugin/build/libs/${JAR_NAME}"
           if [ ! -f "$JAR_PATH" ]; then
             echo "Expected release jar not found: $JAR_PATH" >&2
-            ls -la aether-plugin/build/libs/
+            ls -la plugin/build/libs/
             exit 1
           fi
           mkdir -p dist

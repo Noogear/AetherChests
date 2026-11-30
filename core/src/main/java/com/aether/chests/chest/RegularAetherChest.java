@@ -1,0 +1,586 @@
+package com.aether.chests.chest;
+
+import com.aether.chests.AetherChestsPlugin;
+import com.aether.chests.api.chest.ChestType;
+import com.aether.chests.api.chest.RegularChest;
+import com.aether.chests.api.model.ChestProfile;
+import com.aether.chests.platform.NativeItemTemplate;
+import com.aether.chests.platform.NmsPlatformBridge;
+import com.aether.chests.platform.PageContainer;
+import com.aether.chests.storage.ChestSnapshot;
+import com.aether.chests.storage.LinkState;
+import com.aether.chests.storage.UnloadedChestData;
+import com.aether.chests.util.BlockPosKey;
+import com.aether.common.item.InventorySerializer;
+import com.aether.chests.util.ItemUtil;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Multi-page or single-page custom chest container implementation backed by lock-free {@link PageContainer} pages.
+ */
+public final class RegularAetherChest extends AbstractAetherChest implements RegularChest {
+
+    private static final int[] EMPTY_SLOTS = new int[0];
+
+    public record HologramSummary(
+            @Nullable ItemStack primaryItem,
+            long totalItems,
+            int occupiedSlots,
+            long version
+    ) {
+        public static final HologramSummary EMPTY = new HologramSummary(null, 0L, 0, -1L);
+    }
+
+    private volatile List<PageContainer> pages = List.of();
+    private volatile int cachedTotalSlotCount = 0;
+    private volatile int[] cachedFaceSlots = EMPTY_SLOTS;
+    private volatile boolean strictlyFull = false;
+    private volatile long hologramRevision = 0L;
+    private volatile HologramSummary hologramSummary = HologramSummary.EMPTY;
+    private final java.util.concurrent.atomic.AtomicBoolean summaryRefreshQueued = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    public RegularAetherChest(
+            AetherChestsPlugin plugin,
+            UUID placer,
+            @Nullable String placerName,
+            BlockPosKey position,
+            ChestProfile profile
+    ) {
+        super(plugin, placer, placerName, position, profile);
+        initDefaultPages(profile);
+    }
+
+    private void initDefaultPages(ChestProfile profile) {
+        int count = Math.max(1, profile.storage().defaultPages());
+        List<PageContainer> created = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            created.add(createPage(profile, i, count));
+        }
+        publishPages(created);
+    }
+
+    private void publishPages(List<PageContainer> newPages) {
+        List<PageContainer> immutable = List.copyOf(newPages);
+        int total = 0;
+        for (int i = 0, len = immutable.size(); i < len; i++) {
+            total += immutable.get(i).getSize();
+        }
+        this.cachedTotalSlotCount = total;
+        if (total <= 0) {
+            this.cachedFaceSlots = EMPTY_SLOTS;
+        } else {
+            int[] slots = new int[total];
+            for (int i = 0; i < total; i++) {
+                slots[i] = i;
+            }
+            this.cachedFaceSlots = slots;
+        }
+        this.pages = immutable;
+    }
+
+    private PageContainer createPage(ChestProfile profile, int pageIndex, int totalPages) {
+        Component title = renderPageTitle(profile, pageIndex, totalPages);
+        return plugin.getNmsBridge().createPageContainer(this, pageIndex, profile.storage().defaultSize(), title);
+    }
+
+    private Component renderPageTitle(ChestProfile profile, int pageIndex, int totalPages) {
+        String raw = profile.visuals().titleMiniMessage();
+        if (plugin == null || (!hasPageOrParentPlaceholders(raw) && !hasOwnerPlaceholders(raw))) {
+            return profile.visuals().titleComponent();
+        }
+        String ownerName = resolveOwnerDisplayName();
+        return plugin.getMessageService().deserialize(
+                raw,
+                Placeholder.unparsed("page", String.valueOf(pageIndex + 1)),
+                Placeholder.unparsed("pages", String.valueOf(totalPages)),
+                Placeholder.unparsed("owner", ownerName),
+                Placeholder.unparsed("placer", ownerName)
+        );
+    }
+
+    private void refreshPageTitles(ChestProfile targetProfile) {
+        List<PageContainer> currentPages = this.pages;
+        int total = currentPages.size();
+        for (int i = 0; i < total; i++) {
+            currentPages.get(i).setTitle(renderPageTitle(targetProfile, i, total));
+        }
+    }
+
+    public void loadFromUnloaded(UnloadedChestData data) {
+        List<ItemStack[]> deserialized = InventorySerializer.deserializePages(data.pagesData());
+        if (deserialized.isEmpty()) {
+            return;
+        }
+        int totalPages = Math.max(deserialized.size(), profile.storage().defaultPages());
+        List<PageContainer> loaded = new ArrayList<>(totalPages);
+        for (int i = 0; i < totalPages; i++) {
+            PageContainer page = createPage(profile, i, totalPages);
+            if (i < deserialized.size()) {
+                page.populateBukkitSlotsSilently(deserialized.get(i));
+            }
+            loaded.add(page);
+        }
+        publishPages(loaded);
+        dirty.set(false);
+        invalidateCapacityCache();
+    }
+
+    @Override
+    protected void onProfileUpdated(ChestProfile newProfile) {
+        invalidateCapacityCache();
+        refreshPageTitles(newProfile);
+    }
+
+    @Override
+    protected void onOwnerUpdated() {
+        if (hasOwnerPlaceholders(this.profile.visuals().titleMiniMessage())) {
+            refreshPageTitles(this.profile);
+        }
+    }
+
+    public @Nullable PageContainer getContainerAt(int page) {
+        List<PageContainer> currentPages = this.pages;
+        return page >= 0 && page < currentPages.size() ? currentPages.get(page) : null;
+    }
+
+    @Override
+    public void markDirty() {
+        super.markDirty();
+        this.hologramRevision++;
+    }
+
+    @Override
+    public void invalidateCapacityCache() {
+        this.strictlyFull = false;
+        this.hologramRevision++;
+    }
+
+    public long getHologramRevision() {
+        return hologramRevision;
+    }
+
+    public HologramSummary getOrScheduleHologramSummary() {
+        HologramSummary current = this.hologramSummary;
+        if (current.version() == this.hologramRevision) {
+            return current;
+        }
+        if (plugin != null && summaryRefreshQueued.compareAndSet(false, true)) {
+            org.bukkit.Location loc = position.toLocation();
+            if (loc != null && loc.isChunkLoaded()) {
+                if (org.bukkit.Bukkit.isOwnedByCurrentRegion(loc)) {
+                    try {
+                        recomputeHologramSummary();
+                    } finally {
+                        summaryRefreshQueued.set(false);
+                    }
+                    return this.hologramSummary;
+                }
+                org.bukkit.Bukkit.getRegionScheduler().execute(plugin, loc, () -> {
+                    try {
+                        if (!isRemoved()) {
+                            recomputeHologramSummary();
+                        }
+                    } finally {
+                        summaryRefreshQueued.set(false);
+                    }
+                });
+            } else {
+                summaryRefreshQueued.set(false);
+            }
+        }
+        return this.hologramSummary;
+    }
+
+    public void recomputeHologramSummary() {
+        long targetRevision = this.hologramRevision;
+        List<PageContainer> currentPages = this.pages;
+        ItemStack firstItem = null;
+        long total = 0L;
+        int occupied = 0;
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            ItemStack[] slots = currentPages.get(p).snapshotBukkitSlots();
+            for (int i = 0; i < slots.length; i++) {
+                ItemStack item = slots[i];
+                if (ItemUtil.isEmpty(item)) {
+                    continue;
+                }
+                occupied++;
+                total += item.getAmount();
+                if (firstItem == null) {
+                    firstItem = item.clone();
+                    firstItem.setAmount(1);
+                }
+            }
+        }
+        this.hologramSummary = new HologramSummary(firstItem, total, occupied, targetRevision);
+    }
+
+    public boolean isStrictlyFull() {
+        return strictlyFull;
+    }
+
+    private void updateStrictlyFullOnOverflow() {
+        if (checkAllPagesStrictlyFull()) {
+            this.strictlyFull = true;
+        }
+    }
+
+    private boolean checkAllPagesStrictlyFull() {
+        List<PageContainer> currentPages = this.pages;
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            if (!currentPages.get(p).hasOnlyFullOrMaxStacks()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public Inventory getPage(int page) {
+        List<PageContainer> currentPages = this.pages;
+        return page < 0 || page >= currentPages.size() ? null : currentPages.get(page).getBukkitInventory();
+    }
+
+    @Override
+    public Inventory[] getPages() {
+        List<PageContainer> currentPages = this.pages;
+        Inventory[] result = new Inventory[currentPages.size()];
+        for (int i = 0; i < currentPages.size(); i++) {
+            result[i] = currentPages.get(i).getBukkitInventory();
+        }
+        return result;
+    }
+
+    @Override
+    public int getPagesAmount() {
+        return pages.size();
+    }
+
+    @Override
+    public int getPageIndex(Inventory inventory) {
+        List<PageContainer> currentPages = this.pages;
+        for (int i = 0; i < currentPages.size(); i++) {
+            if (currentPages.get(i).getBukkitInventory().equals(inventory)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    @Override
+    public void openPage(Player player, int page) {
+        List<PageContainer> currentPages = this.pages;
+        if (page < 0 || page >= currentPages.size()) {
+            return;
+        }
+        refreshOwnerIfMatches(player);
+        markPageSwitching(player.getUniqueId());
+        plugin.getNmsBridge().openPage(player, currentPages.get(page));
+        handlePlayerOpen(player);
+    }
+
+    @Override
+    public Map<Integer, ItemStack> addItems(ItemStack... items) {
+        if (items.length == 0 || isRemoved()) {
+            return Collections.emptyMap();
+        }
+        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        Map<Integer, ItemStack> remaining = new LinkedHashMap<>();
+        boolean modified = false;
+        boolean overflowed = false;
+
+        for (int i = 0; i < items.length; i++) {
+            ItemStack raw = items[i];
+            if (ItemUtil.isEmpty(raw)) {
+                continue;
+            }
+            int originalAmount = raw.getAmount();
+            NativeItemTemplate template = bridge.createItemTemplate(raw);
+            int absorbed = insertAcrossPages(template.nativeStack(), originalAmount);
+            if (absorbed > 0) {
+                modified = true;
+            }
+            if (absorbed < originalAmount) {
+                overflowed = true;
+                ItemStack leftover = raw.clone();
+                leftover.setAmount(originalAmount - absorbed);
+                remaining.put(i, leftover);
+            }
+        }
+        if (modified) {
+            markDirty();
+        }
+        if (overflowed) {
+            updateStrictlyFullOnOverflow();
+        }
+        return remaining;
+    }
+
+    public int tryAddTemplate(NativeItemTemplate template, int amount) {
+        return tryAddNativeSingle(template.nativeStack(), amount);
+    }
+
+    /**
+     * Direct native ItemStack suction fast path using lock-free per-slot CAS without Bukkit wrappers.
+     *
+     * @return number of items actually absorbed (0 if chest pages are completely full)
+     */
+    public int tryAddNativeSingle(Object nativeTemplateStack, int amount) {
+        if (isRemoved() || nativeTemplateStack == null || amount <= 0 || pages.isEmpty()) {
+            return 0;
+        }
+        int absorbedTotal = insertAcrossPages(nativeTemplateStack, amount);
+        if (absorbedTotal > 0) {
+            markDirty();
+        }
+        if (absorbedTotal < amount) {
+            updateStrictlyFullOnOverflow();
+        }
+        return absorbedTotal;
+    }
+
+    private int insertAcrossPages(Object nativeTemplateStack, int amount) {
+        List<PageContainer> currentPages = this.pages;
+        int remaining = amount;
+        for (int p = 0, pLen = currentPages.size(); p < pLen && remaining > 0; p++) {
+            remaining -= currentPages.get(p).tryInsertNativeStack(nativeTemplateStack, remaining);
+        }
+        return amount - remaining;
+    }
+
+    public boolean consumeSlotForSale(
+            int pageIndex,
+            int slot,
+            ItemStack expectedTemplate,
+            int amountToConsume
+    ) {
+        if (isRemoved() || amountToConsume <= 0 || ItemUtil.isEmpty(expectedTemplate)) {
+            return false;
+        }
+        List<PageContainer> currentPages = this.pages;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return false;
+        }
+        PageContainer container = currentPages.get(pageIndex);
+        if (container.consumeSlotIfMatching(slot, expectedTemplate, amountToConsume)) {
+            markDirty();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void removeItem(int amountToRemove, ItemStack template) {
+        if (amountToRemove <= 0 || ItemUtil.isEmpty(template)) {
+            return;
+        }
+        NativeItemTemplate expected = plugin.getNmsBridge().createItemTemplate(template);
+        List<PageContainer> currentPages = this.pages;
+        int remaining = amountToRemove;
+
+        for (int p = 0, pLen = currentPages.size(); p < pLen && remaining > 0; p++) {
+            remaining = currentPages.get(p).removeMatching(expected, remaining);
+        }
+        if (remaining < amountToRemove) {
+            markDirty();
+        }
+    }
+
+    @Override
+    protected int computeRawRedstoneSignal() {
+        List<PageContainer> currentPages = this.pages;
+        if (currentPages.isEmpty()) {
+            return 0;
+        }
+        double signal = 0.0;
+        int totalSlots = cachedTotalSlotCount;
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            signal += currentPages.get(p).computeComparatorFillSum();
+        }
+        return totalSlots <= 0 ? 0 : toComparatorSignal(signal / totalSlots);
+    }
+
+    @Override
+    public Component getPageTitle(int page) {
+        List<PageContainer> currentPages = this.pages;
+        return page >= 0 && page < currentPages.size()
+                ? currentPages.get(page).getTitle()
+                : renderPageTitle(profile, 0, Math.max(1, currentPages.size()));
+    }
+
+    @Override
+    public PageContainer getPageContainer(int page) {
+        return pages.get(page);
+    }
+
+    @Override
+    public int getTotalSlotCount() {
+        return cachedTotalSlotCount;
+    }
+
+    @Override
+    public boolean isNativeEmpty() {
+        List<PageContainer> currentPages = this.pages;
+        for (int i = 0, len = currentPages.size(); i < len; i++) {
+            if (!currentPages.get(i).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public Object getNativeAllItemsView() {
+        return plugin.getNmsBridge().copyAllPagesItemsView(this.pages);
+    }
+
+    @Override
+    public Object getNativeItem(int slot) {
+        List<PageContainer> currentPages = this.pages;
+        if (currentPages.isEmpty()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        int pageSize = currentPages.get(0).getSize();
+        int pageIndex = slot / pageSize;
+        int localSlot = slot % pageSize;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        return currentPages.get(pageIndex).getNativeSlotVolatile(localSlot);
+    }
+
+    @Override
+    public void setNativeItem(int slot, Object nativeStack) {
+        List<PageContainer> currentPages = this.pages;
+        if (currentPages.isEmpty()) {
+            return;
+        }
+        int pageSize = currentPages.get(0).getSize();
+        int pageIndex = slot / pageSize;
+        int localSlot = slot % pageSize;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return;
+        }
+        currentPages.get(pageIndex).setNativeSlot(localSlot, nativeStack);
+    }
+
+    @Override
+    public Object removeNativeItem(int slot, int amount) {
+        List<PageContainer> currentPages = this.pages;
+        if (currentPages.isEmpty()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        int pageSize = currentPages.get(0).getSize();
+        int pageIndex = slot / pageSize;
+        int localSlot = slot % pageSize;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        return currentPages.get(pageIndex).removeNativeSlot(localSlot, amount);
+    }
+
+    @Override
+    public Object removeNativeItemNoUpdate(int slot) {
+        List<PageContainer> currentPages = this.pages;
+        if (currentPages.isEmpty()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        int pageSize = currentPages.get(0).getSize();
+        int pageIndex = slot / pageSize;
+        int localSlot = slot % pageSize;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return plugin.getNmsBridge().emptyNativeStack();
+        }
+        return currentPages.get(pageIndex).removeNativeSlotNoUpdate(localSlot);
+    }
+
+    @Override
+    public int[] getSlotsForFace(@Nullable BlockFace side) {
+        return cachedFaceSlots;
+    }
+
+    @Override
+    public boolean canPlaceNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir) {
+        return slot >= 0 && slot < getTotalSlotCount();
+    }
+
+    @Override
+    public boolean canTakeNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir) {
+        return slot >= 0 && slot < getTotalSlotCount();
+    }
+
+    @Override
+    public void handleInventoryClick(InventoryClickEvent event) {
+        if (event.getSlotType() != InventoryType.SlotType.OUTSIDE || pages.size() <= 1) {
+            return;
+        }
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        int current = getPageIndex(event.getView().getTopInventory());
+        if (current < 0) {
+            return;
+        }
+        if (event.getClick() == ClickType.LEFT && current > 0) {
+            openPage(player, current - 1);
+        } else if (event.getClick() == ClickType.RIGHT && current + 1 < pages.size()) {
+            openPage(player, current + 1);
+        }
+    }
+
+    @Override
+    public void onBreak(@Nullable Player breaker, BlockBreakEvent event) {
+        List<ItemStack> dropped = new ArrayList<>();
+        List<PageContainer> currentPages = this.pages;
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            currentPages.get(p).drainAllInto(dropped);
+        }
+        ItemUtil.dropOrCollect(
+                breaker,
+                dropped,
+                profile.interaction().autoCollect(),
+                getLocation(),
+                plugin.getStackerProvider()
+        );
+    }
+
+    @Override
+    public ChestSnapshot createSnapshot() {
+        List<PageContainer> currentPages = this.pages;
+        List<ItemStack[]> rawPages = new ArrayList<>(currentPages.size());
+        for (int p = 0, pLen = currentPages.size(); p < pLen; p++) {
+            rawPages.add(currentPages.get(p).snapshotBukkitSlots());
+        }
+        byte[] serialized = InventorySerializer.serializePages(rawPages);
+        return new ChestSnapshot(
+                position,
+                placer.toString(),
+                placerName,
+                profile.id(),
+                ChestType.CHEST,
+                serialized,
+                new byte[0],
+                "0",
+                "-1",
+                null,
+                LinkState.ACTIVE
+        );
+    }
+}
