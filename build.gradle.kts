@@ -11,6 +11,7 @@ allprojects {
         mavenCentral()
         maven("https://repo.papermc.io/repository/maven-public/")
         maven("https://repo.momirealms.net/releases/")
+        maven("https://repo.momirealms.net/snapshots/")
         maven("https://repo.codemc.io/repository/maven-releases/")
         mavenLocal {
             content {

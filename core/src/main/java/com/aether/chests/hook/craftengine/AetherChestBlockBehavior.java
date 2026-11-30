@@ -1,5 +1,7 @@
 package com.aether.chests.hook.craftengine;
 
+import com.aether.config.paper.MessageBundle;
+
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.chest.AbstractAetherChest;

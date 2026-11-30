@@ -1,0 +1,31 @@
+# ==============================================================================
+# AetherChests 无限存储单元 5 格漏斗界面配置（支持 MiniMessage 与占位符）
+# ==============================================================================
+config-version: 2
+
+layout:
+  - "`##I##`"
+
+empty-display-item:
+  material: BLACK_STAINED_GLASS_PANE
+  name: "<gray>空存储单元"
+  lore:
+    - "<dark_gray>────────────────────"
+    - "<gray>当前状态: <yellow>未绑定物品"
+    - "<gray>已存数量: <white>0 <gray>/ <aqua>{max_amount}</aqua>"
+    - "<dark_gray>────────────────────"
+    - "<green>▶ 点击中间格或 Shift+点击背包物品存入"
+
+filled-display-item:
+  name: "<aqua>{item_name} <dark_gray>| <gold>存储单元"
+  lore:
+    - "<dark_gray>────────────────────"
+    - "<gray>精确数量: <gold>{amount_exact}"
+    - "<gray>简写数量: <yellow>{amount_formatted}"
+    - "<gray>存储上限: <aqua>{max_amount}"
+    - "<dark_gray>────────────────────"
+    - "<green>▶ 左键空手点中间格: <white>取出 1 组"
+    - "<green>▶ 右键空手点中间格: <white>取出 1 个"
+    - "<green>▶ Shift+点击中间格: <white>直接取出至背包"
+    - "<green>▶ 拿着物品点击中间格: <white>存入 (右键存1个)"
+    - "<green>▶ Shift+点击背包同类物品: <white>批量存入"

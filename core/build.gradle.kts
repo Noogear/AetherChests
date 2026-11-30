@@ -10,27 +10,29 @@ java {
 
 dependencies {
     api(project(":api"))
-    api(platform("com.aether:aether-bom:1.0.0-SNAPSHOT"))
-    api("com.aether:aether-config-core")
-    api("com.aether:aether-config-yaml")
-    api("com.aether:aether-config-paper")
-    api("com.aether:aether-common")
-    api("com.aether:aether-runtime")
-    api("com.aether:aether-database")
-    api("com.aether:aether-command")
-    api("com.aether:aether-hologram")
+    api(platform(libs.aether.bom))
+    api(libs.aether.config.core)
+    api(libs.aether.config.yaml)
+    api(libs.aether.config.paper)
+    api(libs.aether.common)
+    api(libs.aether.runtime)
+    api(libs.aether.database)
+    api(libs.aether.command)
+    api(libs.aether.gui)
+    api(libs.aether.hologram)
+    api(libs.aether.protection)
 
-    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+    compileOnly(libs.paper.api)
     compileOnly("net.momirealms:craft-engine-core:26.10") {
         isTransitive = false
     }
     compileOnly("net.momirealms:craft-engine-bukkit:26.10") {
         isTransitive = false
     }
-    compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
+    compileOnly(libs.packetevents.spigot)
 
-    testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation(libs.paper.api)
+    testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

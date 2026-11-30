@@ -1,5 +1,7 @@
 package com.aether.chests.listener;
 
+import com.aether.config.paper.MessageBundle;
+
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.StorageUnitChest;

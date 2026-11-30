@@ -1,5 +1,7 @@
 package com.aether.chests.command;
 
+import com.aether.config.paper.MessageBundle;
+
 import com.aether.command.CommandHelpers;
 import com.aether.config.core.ReloadResult;
 import com.aether.config.diagnostic.ConfigDiagnostics;
@@ -7,7 +9,6 @@ import com.aether.config.paper.PaperDiagnostics;
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.config.MessagesConfig;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.util.ItemUtil;
 import com.mojang.brigadier.Command;
@@ -201,7 +202,7 @@ public final class AetherCommands {
 
     private int executeReload(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
-        ReloadResult<MessagesConfig> msgResult = plugin.getMessageService().reload();
+        var msgResult = plugin.getMessageService().reload();
         PaperDiagnostics.flush(msgResult.diagnostics(), plugin.getComponentLogger());
         PluginConfig.ReloadReport cfgReport = plugin.getPluginConfig().reload();
 

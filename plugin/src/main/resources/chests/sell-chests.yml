@@ -8,9 +8,9 @@ chests:
     carrier:
       item:
         material: CHEST
-        name: '<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <gray>(放置激活)'
+        name: "<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <gray>(放置激活)"
         lore:
-          - '<gray>自动通过售卖接口出售箱内物品'
+          - "<gray>自动通过售卖接口出售箱内物品"
       block:
         # 也可使用 BARREL 制作自动售卖木桶
         material: CHEST
@@ -20,7 +20,7 @@ chests:
     sell:
       enabled: true
       multiplier: 1.0
-      deposit-method: 'DEFAULT'
+      deposit-method: "DEFAULT"
     interaction:
       auto-collect: false
       has-signal: true
@@ -28,7 +28,7 @@ chests:
       allow-output: true
     visuals:
       # 支持 {page}、{pages}、{owner}、{placer} 等占位符
-      title: '<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <dark_gray>| <dark_purple>{owner}'
+      title: "<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <dark_gray>| <dark_purple>{owner}"
       particles:
         idle:
           - type: WITCH
@@ -45,7 +45,7 @@ chests:
         billboard: CENTER
         text-scale: 0.85
         line-width: 220
-        background-color: '#66000000'
+        background-color: "#66000000"
         text-opacity: 255
         shadow: true
         see-through: false
@@ -54,5 +54,5 @@ chests:
         icon:
           enabled: false
         lines:
-          - '<gradient:#ec4899:#f472b6>自动售卖箱</gradient>'
-          - '<gray>近 {sales_window_minutes} 分钟销售额: <gold>{sales_window}'
+          - "<gradient:#ec4899:#f472b6>自动售卖箱</gradient>"
+          - "<gray>近 {sales_window_minutes} 分钟销售额: <gold>{sales_window}"

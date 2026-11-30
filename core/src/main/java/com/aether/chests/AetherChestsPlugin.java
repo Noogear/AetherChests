@@ -11,7 +11,7 @@ import com.aether.config.paper.PaperDiagnostics;
 import com.aether.chests.chest.ChestManager;
 import com.aether.chests.command.AetherCommands;
 import com.aether.chests.config.MainConfig;
-import com.aether.chests.config.MessageService;
+import com.aether.config.paper.MessageBundle;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
 import com.aether.chests.hook.protection.ProtectionService;
@@ -45,7 +45,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     private static final StackerProvider DEFAULT_STACKER = new StackerProvider() {};
 
-    private MessageService messageService;
+    private MessageBundle messageService;
     private PluginConfig pluginConfig;
     private DatabaseService databaseService;
     private NmsPlatformBridge nmsBridge;
@@ -85,12 +85,8 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     @Override
     public void onEnable() {
         ConfigManager configManager = PluginConfig.createConfigManager();
-        this.messageService = new MessageService(
-                configManager,
-                getDataFolder().toPath(),
-                PaperDiagnostics.resourceProvider(this)
-        );
-        PaperDiagnostics.flush(messageService.lastDiagnostics(), getComponentLogger());
+        this.messageService = MessageBundle.loadDefault(configManager, getDataFolder().toPath(), PaperDiagnostics.resourceProvider(this), null);
+        PaperDiagnostics.flush(messageService.diagnostics(), getComponentLogger());
         this.pluginConfig = new PluginConfig(configManager, this, messageService);
         this.databaseService = new DatabaseService(this, pluginConfig);
         this.nmsBridge = NmsPlatformLoader.load(this);
@@ -199,7 +195,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         return carrierBridge;
     }
 
-    public MessageService getMessageService() {
+    public MessageBundle getMessageService() {
         return messageService;
     }
 

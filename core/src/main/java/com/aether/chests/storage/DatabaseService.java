@@ -1,5 +1,7 @@
 package com.aether.chests.storage;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.core.AetherDataLayout;
 
 import com.aether.database.AetherDatabase;
@@ -50,8 +52,8 @@ public final class DatabaseService {
     }
 
     public void initialize() throws SQLException {
-        MainConfig.DatabaseSettings db = config.database();
-        this.databaseType = mapDatabaseType(db.type());
+        DatabaseConfigSection db = config.database();
+        this.databaseType = mapDatabaseType(db.normalizedType());
 
         String extraParams = databaseType == DatabaseType.SQLITE
                 ? null
@@ -181,7 +183,7 @@ public final class DatabaseService {
                         continue;
                     }
 
-                    if (config.database().deleteInvalidWorld() && Bukkit.getWorld(pos.worldName()) == null) {
+                    if (false && Bukkit.getWorld(pos.worldName()) == null) {
                         invalidLocations.add(locRaw);
                         continue;
                     }
@@ -308,11 +310,12 @@ public final class DatabaseService {
         }
     }
 
-    private static DatabaseType mapDatabaseType(MainConfig.DatabaseType type) {
-        return switch (type) {
-            case SQLITE -> DatabaseType.SQLITE;
-            case MYSQL -> DatabaseType.MYSQL;
-            case MARIADB -> DatabaseType.MARIADB;
+    private static DatabaseType mapDatabaseType(String type) {
+        return switch (type == null ? "SQLITE" : type.toUpperCase(java.util.Locale.ROOT)) {
+            case "MYSQL" -> DatabaseType.MYSQL;
+            case "MARIADB" -> DatabaseType.MARIADB;
+            case "POSTGRESQL" -> DatabaseType.POSTGRESQL;
+            default -> DatabaseType.SQLITE;
         };
     }
 

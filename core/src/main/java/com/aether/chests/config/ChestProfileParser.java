@@ -1,5 +1,9 @@
 package com.aether.chests.config;
 
+import com.aether.config.paper.MessageBundle;
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.gui.item.GuiItems;
+
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
@@ -39,8 +43,9 @@ public final class ChestProfileParser {
     );
     private static final Set<String> CARRIER_KEYS = Set.of("item", "block");
     private static final Set<String> CARRIER_ITEM_KEYS = Set.of(
-            "material", "inherit-parent",
-            "name", "lore", "item-model", "custom-model-data", "enchantment-glint"
+            "material", "inherit-parent", "amount",
+            "name", "lore", "glow", "hide-tooltip",
+            "item-model", "custom-model-data", "head", "color", "item-flags"
     );
     private static final Set<String> CARRIER_BLOCK_KEYS = Set.of("material", "override-parent");
     private static final Set<String> STORAGE_KEYS = Set.of("rows", "pages", "max-amount");
@@ -66,38 +71,22 @@ public final class ChestProfileParser {
 
     @FunctionalInterface
     public interface ItemTemplateFactory {
-        @Nullable ItemStack build(
-                Material material,
-                String nameMiniMessage,
-                List<String> loreMiniMessage,
-                @Nullable NamespacedKey itemModel,
-                @Nullable Integer customModelData,
-                @Nullable Boolean enchantmentGlint
-        );
+        @Nullable ItemStack build(Material material, GuiItemSpec spec);
     }
 
-    public static ItemTemplateFactory bukkitItemFactory(MessageService messageService) {
-        return (material, nameMiniMessage, loreMiniMessage, itemModel, customModelData, enchantmentGlint) -> {
+    public static ItemTemplateFactory bukkitItemFactory(MessageBundle messageService) {
+        return (material, spec) -> {
             if (Bukkit.getServer() == null) {
                 return null;
             }
-            ItemStack item = new ItemStack(material);
-            item.editMeta(meta -> {
-                meta.displayName(messageService.deserialize(nameMiniMessage));
-                if (!loreMiniMessage.isEmpty()) {
-                    meta.lore(messageService.deserializeLines(loreMiniMessage));
-                }
-                if (itemModel != null) {
-                    meta.setItemModel(itemModel);
-                }
-                if (customModelData != null) {
-                    meta.setCustomModelData(customModelData);
-                }
-                if (enchantmentGlint != null) {
-                    meta.setEnchantmentGlintOverride(enchantmentGlint);
-                }
-            });
-            return item;
+            return GuiItems.fromSpec(
+                    spec,
+                    material,
+                    spec.name() != null ? messageService.deserialize(spec.name()) : null,
+                    !spec.lore().isEmpty() ? messageService.deserializeLines(spec.lore()) : List.of(),
+                    spec.glow(),
+                    null
+            );
         };
     }
 
@@ -162,24 +151,30 @@ public final class ChestProfileParser {
 
         String itemName = item.getString("name", "<aqua>" + id);
         List<String> itemLore = item.getStringList("lore");
-        NamespacedKey itemModel = item.has("item-model")
-                ? item.decode("item-model", NamespacedKey.class, null)
-                : null;
-        Integer customModelData = item.has("custom-model-data")
-                ? item.getInt("custom-model-data", 0)
-                : null;
-        Boolean enchantmentGlint = item.has("enchantment-glint")
-                ? item.getBoolean("enchantment-glint", false)
-                : null;
+        int amount = item.getInt("amount", 1);
+        boolean glow = item.getBoolean("glow", false);
+        boolean hideTooltip = item.getBoolean("hide-tooltip", false);
+        String itemModel = item.getString("item-model", null);
+        Integer customModelData = item.has("custom-model-data") ? item.getInt("custom-model-data", 0) : null;
+        String head = item.getString("head", null);
+        String color = item.getString("color", null);
+        List<String> itemFlags = item.getStringList("item-flags");
 
-        ItemStack template = itemFactory.build(
-                parsedItem.vanillaMaterial(),
+        GuiItemSpec itemSpec = new GuiItemSpec(
+                parsedItem.vanillaMaterial().name(),
+                amount,
                 itemName != null ? itemName : "<aqua>" + id,
                 itemLore,
+                glow,
+                hideTooltip,
                 itemModel,
                 customModelData,
-                enchantmentGlint
+                head,
+                color,
+                itemFlags,
+                null
         );
+        ItemStack template = itemFactory.build(parsedItem.vanillaMaterial(), itemSpec);
 
         // Placed block appearance definition (vanilla container material or 'craftengine:<namespace:id>').
         ConfigSection block = carrier.section("block");

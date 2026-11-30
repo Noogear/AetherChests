@@ -13,8 +13,7 @@ import com.aether.config.core.ResourceProvider;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.view.ConfigSection;
 import com.aether.chests.config.MainConfig;
-import com.aether.chests.config.MessageService;
-import com.aether.chests.config.MessagesConfig;
+import com.aether.config.paper.MessageBundle;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
 import com.aether.chests.hook.protection.ProtectionService;
@@ -603,7 +602,7 @@ class AetherChestsUnitTest {
 
     @Test
     void messageServiceResolvesBraceAndAnglePlaceholdersSafely() {
-        MessageService service = new MessageService();
+        MessageBundle service = MessageBundle.inMemory(java.util.Map.of(), "<dark_gray>[<aqua>AetherChests</aqua>] ");
         service.setPrefix("<dark_gray>[<aqua>AetherChests</aqua>] ");
 
         Component msg = service.deserialize(
@@ -885,7 +884,7 @@ class AetherChestsUnitTest {
         assertNull(unknownChest.getPlacerName());
         assertEquals(AbstractAetherChest.UNKNOWN_OWNER_NAME, unknownChest.resolveOwnerDisplayName());
 
-        MessageService msgService = new MessageService();
+        MessageBundle msgService = MessageBundle.inMemory(java.util.Map.of(), "<dark_gray>[<aqua>AetherChests</aqua>] ");
         Component loreLine = msgService.deserialize(
                 "<gray>父箱主人: <aqua>{owner} <gray>/ <white>{placer}",
                 Placeholder.unparsed("owner", "Steve<red>X"),
@@ -1208,7 +1207,7 @@ class AetherChestsUnitTest {
 
     @Test
     void aetherConfigTakeoverProvidesPatchMissingAtomicRollbackAndIncrementalDirectoryReload(@TempDir Path dataDir) throws Exception {
-        // 1. MessageService backed by aether-config PATCH_MISSING + spelling hint + atomic rollback
+        // 1. MessageBundle backed by aether-config PATCH_MISSING + spelling hint + atomic rollback
         Files.createDirectories(dataDir.resolve("lang")); Files.writeString(dataDir.resolve("lang/zh_CN.yml"), """
                 # Custom user header comment
                 prefix: '<aqua>[AC] '
@@ -1218,19 +1217,23 @@ class AetherChestsUnitTest {
                 """, StandardCharsets.UTF_8);
 
         ConfigManager manager = PluginConfig.createConfigManager();
-        MessageService msgService = new MessageService(manager, dataDir, res -> null);
-        assertFalse(msgService.lastDiagnostics().isEmpty());
-        assertTrue(msgService.lastDiagnostics().formatAll().contains("no-permision"));
-        assertTrue(msgService.lastDiagnostics().formatAll().contains("no-permission"));
+        record TestCommon(@com.aether.config.annotation.Default("denied") String noPermission, @com.aether.config.annotation.Default("reloaded") String reloadSuccess) {}
+        record TestLang(String prefix, TestCommon common) {}
+        var msgHandle = manager.load(TestLang.class, dataDir.resolve("lang/zh_CN.yml"));
+        assertFalse(msgHandle.lastDiagnostics().isEmpty());
+        assertTrue(msgHandle.lastDiagnostics().formatAll().contains("no-permision"));
+        assertTrue(msgHandle.lastDiagnostics().formatAll().contains("no-permission"));
 
         String patchedMsgYaml = Files.readString(dataDir.resolve("lang/zh_CN.yml"), StandardCharsets.UTF_8);
         assertTrue(patchedMsgYaml.contains("# Custom user header comment"));
         assertTrue(patchedMsgYaml.contains("reload-success:"));
         assertTrue(patchedMsgYaml.contains("Custom denied"));
 
-        // Break YAML syntax in messages.yml -> atomic reload fails & retains previous snapshot
+        MessageBundle msgService = MessageBundle.loadDefault(manager, dataDir, res -> null, null);
+
+        // Break YAML syntax in lang/zh_CN.yml -> atomic reload fails & retains previous snapshot
         Files.createDirectories(dataDir.resolve("lang")); Files.writeString(dataDir.resolve("lang/zh_CN.yml"), "prefix: [unclosed\n", StandardCharsets.UTF_8);
-        ReloadResult<MessagesConfig> badMsgReload = msgService.reload();
+        var badMsgReload = msgHandle.reload();
         assertFalse(badMsgReload.success());
         assertFalse(badMsgReload.changed());
         assertEquals("[AC] Custom denied",
@@ -1380,7 +1383,7 @@ class AetherChestsUnitTest {
                 0L,
                 0L
         );
-        MessageService msgService = new MessageService();
+        MessageBundle msgService = MessageBundle.inMemory(java.util.Map.of(), "<dark_gray>[<aqua>AetherChests</aqua>] ");
         String rendered = PlainTextComponentSerializer.plainText().serialize(
                 msgService.deserialize(combinedSpec.lines().get(0), regularResolver)
         );
@@ -1401,7 +1404,7 @@ class AetherChestsUnitTest {
                 dataDir,
                 resources,
                 Component::text,
-                (m, n, l, im, c, g) -> null,
+                (m, spec) -> null,
                 diag -> {
                     if (capturedDiagnostics != null) {
                         for (var entry : diag.entries()) {

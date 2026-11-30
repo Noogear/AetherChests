@@ -10,20 +10,24 @@ chests:
       item:
         material: CHEST
         # material: 'craftengine:my_pack:storage_unit_item'
-        name: '<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <gray>(放置激活)'
+        name: "<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <gray>(放置激活)"
         lore:
-          - '<gray>可无限存储单一种类物品'
-          - '<gray>原生兼容漏斗自动推入与抽取'
+          - "<gray>可无限存储单一种类物品"
+          - "<gray>原生兼容漏斗自动推入与抽取"
         # item-model: 'my_pack:storage_unit'
         # custom-model-data: 1001
-        # enchantment-glint: false
+        # glow: false
+        # hide-tooltip: false
+        # head: "base64:..."
+        # color: "#38BDF8"
+        # item-flags: []
       # 放置到世界中的方块外观（原生支持 CHEST / TRAPPED_CHEST / BARREL，或使用 'craftengine:命名空间:方块ID'）
       block:
         material: CHEST
         # material: 'craftengine:my_pack:storage_unit_chest'
     storage:
       # 最大存储数量，'-1' 表示无限制，支持任意大整数
-      max-amount: '-1'
+      max-amount: "-1"
     interaction:
       auto-collect: false
       has-signal: true
@@ -31,7 +35,7 @@ chests:
       allow-output: true
     visuals:
       # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
-      title: '<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
+      title: "<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}"
       particles:
         idle:
           - type: ENCHANT
@@ -67,26 +71,26 @@ chests:
           billboard: CENTER
           hide-when-empty: true     # 空箱时自动隐藏图标；设为 false 可配合 empty-material 显示占位材质
         lines:
-          - '<gradient:#38bdf8:#818cf8>无限存储单元</gradient>'
-          - '<gray>物品: <white>{item_name}'
-          - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
+          - "<gradient:#38bdf8:#818cf8>无限存储单元</gradient>"
+          - "<gray>物品: <white>{item_name}"
+          - "<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}"
         empty-lines:
-          - '<gradient:#38bdf8:#818cf8>无限存储单元</gradient>'
-          - '<gray>状态: <yellow>空存储单元'
+          - "<gradient:#38bdf8:#818cf8>无限存储单元</gradient>"
+          - "<gray>状态: <yellow>空存储单元"
 
   suction_storage:
     type: STORAGE_UNIT
     carrier:
       item:
         material: TRAPPED_CHEST
-        name: '<gradient:#10b981:#34d399>吸取存储单元</gradient> <gray>(放置激活)'
+        name: "<gradient:#10b981:#34d399>吸取存储单元</gradient> <gray>(放置激活)"
         lore:
-          - '<gray>结合无限存储与 6 格范围自动吸取'
-          - '<gray>破坏时自动收集进背包'
+          - "<gray>结合无限存储与 6 格范围自动吸取"
+          - "<gray>破坏时自动收集进背包"
       block:
         material: TRAPPED_CHEST
     storage:
-      max-amount: '-1'
+      max-amount: "-1"
     suction:
       enabled: true
       chunk: false
@@ -103,7 +107,7 @@ chests:
       allow-output: true
     visuals:
       # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
-      title: '<gradient:#10b981:#34d399>自动吸取存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
+      title: "<gradient:#10b981:#34d399>自动吸取存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}"
       particles:
         idle:
           - type: TOTEM_OF_UNDYING
@@ -120,7 +124,7 @@ chests:
         billboard: CENTER
         text-scale: 0.85
         line-width: 220
-        background-color: '#66000000'
+        background-color: "#66000000"
         text-opacity: 255
         shadow: true
         see-through: false
@@ -137,9 +141,9 @@ chests:
           billboard: CENTER
           hide-when-empty: true
         lines:
-          - '<gradient:#10b981:#34d399>自动吸取存储单元</gradient>'
-          - '<gray>物品: <white>{item_name}'
-          - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
+          - "<gradient:#10b981:#34d399>自动吸取存储单元</gradient>"
+          - "<gray>物品: <white>{item_name}"
+          - "<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}"
         empty-lines:
-          - '<gradient:#10b981:#34d399>自动吸取存储单元</gradient>'
-          - '<gray>状态: <yellow>空存储单元'
+          - "<gradient:#10b981:#34d399>自动吸取存储单元</gradient>"
+          - "<gray>状态: <yellow>空存储单元"

@@ -2,116 +2,75 @@ package com.aether.chests.service;
 
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.common.format.NumberFormatUtil;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import com.aether.common.notify.BatchedNotifierService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Periodically summarizes auto-sell earnings per owner on Folia's scheduler
- * without sending chat spam on every sold stack.
+ * Periodically summarizes auto-sell earnings per owner via AetherLib's {@link BatchedNotifierService}.
  */
 public final class SellNotifierService {
 
     private final AetherChestsPlugin plugin;
-    private final Map<UUID, ConcurrentHashMap<Material, SaleBucket>> pending = new ConcurrentHashMap<>();
-    private @Nullable ScheduledTask task;
+    private final BatchedNotifierService delegate;
 
     public SellNotifierService(AetherChestsPlugin plugin) {
         this.plugin = plugin;
+        this.delegate = new BatchedNotifierService(plugin, this::deliverSummary);
     }
 
     public synchronized void start() {
-        stop();
         long interval = plugin.getPluginConfig().settings().sellNotifyIntervalTicks();
-        if (interval <= 0) {
-            return;
-        }
-        this.task = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
-                plugin,
-                t -> flushOnlinePlayers(),
-                interval,
-                interval
-        );
+        delegate.start(interval);
     }
 
     public synchronized void stop() {
-        if (task != null) {
-            task.cancel();
-            task = null;
-        }
-        pending.clear();
+        delegate.stop();
     }
 
     public void recordSale(UUID ownerUuid, ItemStack soldStack, int count, BigDecimal earned) {
         if (plugin.getPluginConfig().settings().sellNotifyIntervalTicks() <= 0 || ownerUuid == null || count <= 0) {
             return;
         }
-        SaleBucket bucket = pending
-                .computeIfAbsent(ownerUuid, k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(soldStack.getType(), k -> new SaleBucket());
-        bucket.amount.addAndGet(count);
-        bucket.revenue.accumulateAndGet(earned, BigDecimal::add);
+        String key = soldStack != null ? soldStack.getType().name() : Material.STONE.name();
+        double rev = earned != null ? earned.doubleValue() : 0.0;
+        delegate.record(ownerUuid, key, count, rev);
     }
 
-    private void flushOnlinePlayers() {
-        if (pending.isEmpty()) {
-            return;
-        }
+    private void deliverSummary(Player player, BatchedNotifierService.Summary summary) {
         boolean detailed = plugin.getPluginConfig().settings().detailedSellNotifier();
         boolean compact = plugin.getPluginConfig().settings().compactNumberFormat();
-
-        for (Map.Entry<UUID, ConcurrentHashMap<Material, SaleBucket>> entry : pending.entrySet()) {
-            Player player = Bukkit.getPlayer(entry.getKey());
-            if (player == null || !player.isOnline()) {
-                continue;
+        player.getScheduler().run(plugin, t -> {
+            if (!player.isOnline()) {
+                return;
             }
-            ConcurrentHashMap<Material, SaleBucket> map = pending.remove(entry.getKey());
-            if (map == null || map.isEmpty()) {
-                continue;
+            plugin.getMessageService().send(player, "sell.header");
+            if (detailed) {
+                for (Map.Entry<String, Long> itemEntry : summary.itemCounts().entrySet()) {
+                    Material mat = Material.matchMaterial(itemEntry.getKey());
+                    String transKey = mat != null ? mat.translationKey() : itemEntry.getKey();
+                    double itemMoney = summary.itemRevenues().getOrDefault(itemEntry.getKey(), 0.0);
+                    plugin.getMessageService().send(
+                            player,
+                            "sell.line",
+                            Placeholder.unparsed("amount", String.valueOf(itemEntry.getValue())),
+                            Placeholder.component("item", Component.translatable(transKey)),
+                            Placeholder.unparsed("price", NumberFormatUtil.formatMoney(BigDecimal.valueOf(itemMoney), compact))
+                    );
+                }
             }
-            player.getScheduler().run(plugin, t -> {
-                if (!player.isOnline()) {
-                    return;
-                }
-                plugin.getMessageService().send(player, "sell.header");
-                BigDecimal total = BigDecimal.ZERO;
-                for (Map.Entry<Material, SaleBucket> itemEntry : map.entrySet()) {
-                    int qty = itemEntry.getValue().amount.get();
-                    BigDecimal money = itemEntry.getValue().revenue.get();
-                    total = total.add(money);
-                    if (detailed) {
-                        plugin.getMessageService().send(
-                                player,
-                                "sell.line",
-                                Placeholder.unparsed("amount", String.valueOf(qty)),
-                                Placeholder.component("item", Component.translatable(itemEntry.getKey().translationKey())),
-                                Placeholder.unparsed("price", NumberFormatUtil.formatMoney(money, compact))
-                        );
-                    }
-                }
-                plugin.getMessageService().send(
-                        player,
-                        "sell.footer",
-                        Placeholder.unparsed("total", NumberFormatUtil.formatMoney(total, compact))
-                );
-            }, null);
-        }
-    }
-
-    private static final class SaleBucket {
-        final AtomicInteger amount = new AtomicInteger();
-        final AtomicReference<BigDecimal> revenue = new AtomicReference<>(BigDecimal.ZERO);
+            plugin.getMessageService().send(
+                    player,
+                    "sell.footer",
+                    Placeholder.unparsed("total", NumberFormatUtil.formatMoney(BigDecimal.valueOf(summary.revenue()), compact))
+            );
+        }, null);
     }
 }

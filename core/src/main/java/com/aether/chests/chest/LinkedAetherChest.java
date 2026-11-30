@@ -1,5 +1,7 @@
 package com.aether.chests.chest;
 
+import com.aether.config.paper.MessageBundle;
+
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;

@@ -1,5 +1,7 @@
 package com.aether.chests.chest;
 
+import com.aether.config.paper.MessageBundle;
+
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.chest.ChestType;
@@ -49,27 +51,29 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ChestManager {
 
+    private final ChestLifecycleSupport lifecycle = new ChestLifecycleSupport(this);
+
     private static final int ACTIVATION_STRIPE_COUNT = 64;
 
-    private final AetherChestsPlugin plugin;
-    private final DatabaseService databaseService;
+    final AetherChestsPlugin plugin;
+    final DatabaseService databaseService;
 
-    private final Map<BlockPosKey, AbstractAetherChest> activeChests = new ConcurrentHashMap<>();
-    private final Map<ChunkKey, Set<AbstractAetherChest>> chestsByChunk = new ConcurrentHashMap<>();
-    private final Map<ChunkKey, ChunkTickerEntry> chunkTickers = new ConcurrentHashMap<>();
-    private final Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> unloadedByChunk = new ConcurrentHashMap<>();
-    private final Map<BlockPosKey, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
-    private final Map<BlockPosKey, Set<BlockPosKey>> linkedChildrenByParent = new ConcurrentHashMap<>();
-    private final Object[] activationStripes = createStripes();
+    final Map<BlockPosKey, AbstractAetherChest> activeChests = new ConcurrentHashMap<>();
+    final Map<ChunkKey, Set<AbstractAetherChest>> chestsByChunk = new ConcurrentHashMap<>();
+    final Map<ChunkKey, ChestLifecycleSupport.ChunkTickerEntry> chunkTickers = new ConcurrentHashMap<>();
+    final Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> unloadedByChunk = new ConcurrentHashMap<>();
+    final Map<BlockPosKey, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
+    final Map<BlockPosKey, Set<BlockPosKey>> linkedChildrenByParent = new ConcurrentHashMap<>();
+    final Object[] activationStripes = createStripes();
 
-    private ScheduledTask autoSaveTask;
+    ScheduledTask autoSaveTask;
 
     public ChestManager(AetherChestsPlugin plugin, DatabaseService databaseService) {
         this.plugin = plugin;
         this.databaseService = databaseService;
     }
 
-    private static Object[] createStripes() {
+    static Object[] createStripes() {
         Object[] stripes = new Object[ACTIVATION_STRIPE_COUNT];
         for (int i = 0; i < stripes.length; i++) {
             stripes[i] = new Object();
@@ -77,7 +81,7 @@ public final class ChestManager {
         return stripes;
     }
 
-    private Object activationStripe(BlockPosKey pos) {
+    Object activationStripe(BlockPosKey pos) {
         return activationStripes[(pos.hashCode() & 0x7fffffff) % ACTIVATION_STRIPE_COUNT];
     }
 
@@ -106,7 +110,7 @@ public final class ChestManager {
         }
     }
 
-    private void reconcileLoadedLinks(Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded) {
+    void reconcileLoadedLinks(Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded) {
         List<ChestSnapshot> reconciled = null;
         MainConfig.LinkedChestBreakAction breakAction = plugin.getPluginConfig().linkedChest().onParentBreak();
 
@@ -140,7 +144,7 @@ public final class ChestManager {
         }
     }
 
-    private static boolean hasUnloadedRecord(
+    static boolean hasUnloadedRecord(
             Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded,
             BlockPosKey pos
     ) {
@@ -384,7 +388,7 @@ public final class ChestManager {
         block.setBlockData(data, true);
     }
 
-    private static BlockFace yawToHorizontalBlockFace(float yaw) {
+    static BlockFace yawToHorizontalBlockFace(float yaw) {
         int dir = Math.floorMod((int) Math.floor((yaw * 4.0f / 360.0f) + 0.5f), 4);
         return switch (dir) {
             case 0 -> BlockFace.SOUTH;
@@ -469,7 +473,7 @@ public final class ChestManager {
         return chest;
     }
 
-    private void activatePlacedChest(
+    void activatePlacedChest(
             AbstractAetherChest chest,
             Location location,
             ResolvedBlockAppearance appearance,
@@ -709,7 +713,7 @@ public final class ChestManager {
         }
     }
 
-    private void handleParentChestRemoved(BlockPosKey parentPos) {
+    void handleParentChestRemoved(BlockPosKey parentPos) {
         Set<BlockPosKey> children = linkedChildrenByParent.remove(parentPos);
         if (children == null || children.isEmpty()) {
             return;
@@ -759,7 +763,7 @@ public final class ChestManager {
         }
     }
 
-    private void applyParentBrokenOnLoadedChild(
+    void applyParentBrokenOnLoadedChild(
             LinkedAetherChest linked,
             MainConfig.LinkedChestBreakAction action
     ) {
@@ -877,545 +881,78 @@ public final class ChestManager {
     }
 
     public void handleChunkUnload(Chunk chunk) {
-        ChunkKey chunkKey = ChunkKey.of(chunk);
-        cancelChunkTicker(chunkKey);
-        plugin.getHologramService().onChunkUnloaded(chunkKey);
-        Set<AbstractAetherChest> chunkChests = chestsByChunk.remove(chunkKey);
-        if (chunkChests == null || chunkChests.isEmpty()) {
-            return;
-        }
-
-        List<ChestSnapshot> dirtySnapshots = new ArrayList<>();
-        List<BlockPosKey> unloadedLinkedParents = null;
-        Map<BlockPosKey, UnloadedChestData> passivated = null;
-
-        for (AbstractAetherChest chest : List.copyOf(chunkChests)) {
-            BlockPosKey pos = chest.getPosition();
-            boolean keepResident;
-            synchronized (activationStripe(pos)) {
-                activeChests.remove(pos);
-                if (chest.isRemoved()) {
-                    continue;
-                }
-                Location loc = pos.toLocation();
-                if (loc != null && Bukkit.isOwnedByCurrentRegion(loc)) {
-                    closeViewersSafely(chest);
-                    if (chest.isCustomCarrier()) {
-                        chest.forceCloseCarrierState();
-                    } else if (chest.getBlockEntity() != null) {
-                        chest.getBlockEntity().playAction(false);
-                    }
-                }
-                ChestSnapshot snapshot = chest.createSnapshot();
-                if (chest.consumeDirty()) {
-                    dirtySnapshots.add(snapshot);
-                }
-                chest.setBlockEntity(null);
-
-                keepResident = !(chest instanceof LinkedAetherChest) && hasActiveLoadedChildren(pos);
-                if (keepResident) {
-                    residentParents.put(pos, chest);
-                } else {
-                    if (passivated == null) {
-                        passivated = new ConcurrentHashMap<>();
-                    }
-                    passivated.put(pos, UnloadedChestData.fromSnapshot(snapshot, chest.getProfile()));
-                }
-            }
-
-            if (chest instanceof LinkedAetherChest linked && linked.getParentPosition() != null) {
-                if (unloadedLinkedParents == null) {
-                    unloadedLinkedParents = new ArrayList<>();
-                }
-                unloadedLinkedParents.add(linked.getParentPosition());
-            }
-        }
-
-        if (passivated != null && !passivated.isEmpty()) {
-            unloadedByChunk.merge(chunkKey, passivated, (existing, added) -> {
-                existing.putAll(added);
-                return existing;
-            });
-        }
-
-        if (unloadedLinkedParents != null) {
-            for (BlockPosKey parentPos : unloadedLinkedParents) {
-                maybeReleaseResidentParent(parentPos);
-            }
-        }
-
-        if (!dirtySnapshots.isEmpty()) {
-            databaseService.saveBatchAsync(dirtySnapshots);
-        }
+        lifecycle.handleChunkUnload(chunk);
     }
 
-    private boolean hasActiveLoadedChildren(BlockPosKey parentPos) {
-        Set<BlockPosKey> children = linkedChildrenByParent.get(parentPos);
-        if (children == null || children.isEmpty()) {
-            return false;
-        }
-        for (BlockPosKey childPos : children) {
-            if (activeChests.containsKey(childPos)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void maybeReleaseResidentParent(@Nullable BlockPosKey parentPos) {
-        if (parentPos == null || !residentParents.containsKey(parentPos) || hasActiveLoadedChildren(parentPos)) {
-            return;
-        }
-        ChestSnapshot snapshotToSave = null;
-        synchronized (activationStripe(parentPos)) {
-            if (hasActiveLoadedChildren(parentPos)) {
-                return;
-            }
-            AbstractAetherChest resident = residentParents.remove(parentPos);
-            if (resident == null || resident.isRemoved()) {
-                return;
-            }
-            ChestSnapshot snap = resident.createSnapshot();
-            if (resident.consumeDirty()) {
-                snapshotToSave = snap;
-            }
-            unloadedByChunk.computeIfAbsent(parentPos.toChunkKey(), k -> new ConcurrentHashMap<>())
-                    .put(parentPos, UnloadedChestData.fromSnapshot(snap, resident.getProfile()));
-        }
-        if (snapshotToSave != null) {
-            databaseService.saveBatchAsync(List.of(snapshotToSave));
-        }
+    void maybeReleaseResidentParent(@Nullable BlockPosKey parentPos) {
+        lifecycle.maybeReleaseResidentParent(parentPos);
     }
 
     public void handleWorldUnload(World world) {
-        String worldName = world.getName();
-        plugin.getHologramService().onWorldUnloaded(worldName);
-        for (ChunkKey key : List.copyOf(chunkTickers.keySet())) {
-            if (worldName.equals(key.worldName())) {
-                cancelChunkTicker(key);
-            }
-        }
-        List<ChestSnapshot> dirtySnapshots = new ArrayList<>();
-        for (AbstractAetherChest chest : List.copyOf(activeChests.values())) {
-            if (!worldName.equals(chest.getPosition().worldName())) {
-                continue;
-            }
-            activeChests.remove(chest.getPosition());
-            if (!chest.isRemoved() && chest.consumeDirty()) {
-                dirtySnapshots.add(chest.createSnapshot());
-            }
-            chest.setBlockEntity(null);
-        }
-        for (AbstractAetherChest resident : List.copyOf(residentParents.values())) {
-            if (!worldName.equals(resident.getPosition().worldName())) {
-                continue;
-            }
-            residentParents.remove(resident.getPosition());
-            if (!resident.isRemoved() && resident.consumeDirty()) {
-                dirtySnapshots.add(resident.createSnapshot());
-            }
-        }
-        chestsByChunk.keySet().removeIf(k -> worldName.equals(k.worldName()));
-        unloadedByChunk.keySet().removeIf(k -> worldName.equals(k.worldName()));
-        linkedChildrenByParent.keySet().removeIf(pos -> worldName.equals(pos.worldName()));
-        if (!dirtySnapshots.isEmpty()) {
-            databaseService.saveBatchAsync(dirtySnapshots);
-        }
+        lifecycle.handleWorldUnload(world);
     }
 
     public CompletableFuture<Integer> flushDirtyAsync() {
-        if (activeChests.isEmpty() && residentParents.isEmpty()) {
-            return CompletableFuture.completedFuture(0);
-        }
-
-        // Snapshot each active dirty chest safely on its own owning region thread before sending to DB executor.
-        Map<ChunkKey, List<AbstractAetherChest>> dirtyByChunk = new java.util.HashMap<>();
-        for (AbstractAetherChest chest : activeChests.values()) {
-            if (!chest.isRemoved() && chest.isDirty()) {
-                dirtyByChunk.computeIfAbsent(chest.getPosition().toChunkKey(), k -> new ArrayList<>()).add(chest);
-            }
-        }
-
-        List<ChestSnapshot> headlessSnapshots = new ArrayList<>();
-        for (AbstractAetherChest resident : residentParents.values()) {
-            if (!resident.isRemoved() && resident.consumeDirty()) {
-                headlessSnapshots.add(resident.createSnapshot());
-            }
-        }
-
-        if (dirtyByChunk.isEmpty()) {
-            if (headlessSnapshots.isEmpty()) {
-                return CompletableFuture.completedFuture(0);
-            }
-            return databaseService.saveBatchAsync(headlessSnapshots).thenApply(v -> headlessSnapshots.size());
-        }
-
-        List<CompletableFuture<List<ChestSnapshot>>> regionFutures = new ArrayList<>();
-        for (Map.Entry<ChunkKey, List<AbstractAetherChest>> entry : dirtyByChunk.entrySet()) {
-            List<AbstractAetherChest> chests = entry.getValue();
-            Location loc = chests.get(0).getPosition().toLocation();
-            if (loc == null) {
-                continue;
-            }
-            CompletableFuture<List<ChestSnapshot>> future = new CompletableFuture<>();
-            Bukkit.getRegionScheduler().execute(plugin, loc, () -> {
-                try {
-                    List<ChestSnapshot> snapshots = new ArrayList<>(chests.size());
-                    for (AbstractAetherChest chest : chests) {
-                        if (!chest.isRemoved() && chest.consumeDirty()) {
-                            snapshots.add(chest.createSnapshot());
-                        }
-                    }
-                    future.complete(snapshots);
-                } catch (Throwable t) {
-                    future.completeExceptionally(t);
-                }
-            });
-            regionFutures.add(future);
-        }
-
-        return CompletableFuture.allOf(regionFutures.toArray(CompletableFuture[]::new))
-                .thenCompose(ignored -> {
-                    List<ChestSnapshot> allSnapshots = new ArrayList<>(headlessSnapshots);
-                    for (CompletableFuture<List<ChestSnapshot>> f : regionFutures) {
-                        List<ChestSnapshot> list = f.getNow(Collections.emptyList());
-                        allSnapshots.addAll(list);
-                    }
-                    if (allSnapshots.isEmpty()) {
-                        return CompletableFuture.completedFuture(0);
-                    }
-                    return databaseService.saveBatchAsync(allSnapshots).thenApply(v -> allSnapshots.size());
-                });
+        return lifecycle.flushDirtyAsync();
     }
 
     public void shutdownFlushBlocking() {
-        stopAutoSaveTask();
-        cancelAllChunkTickers();
-        List<ChestSnapshot> finalSnapshots = new ArrayList<>();
-        for (AbstractAetherChest chest : activeChests.values()) {
-            Location loc = chest.getPosition().toLocation();
-            if (loc != null && (Bukkit.isPrimaryThread() || Bukkit.isOwnedByCurrentRegion(loc))) {
-                closeViewersSafely(chest);
-                if (chest.isCustomCarrier()) {
-                    chest.forceCloseCarrierState();
-                } else if (loc.isChunkLoaded() && chest.getBlockEntity() != null) {
-                    chest.getBlockEntity().playAction(false);
-                }
-            }
-            if (!chest.isRemoved() && chest.consumeDirty()) {
-                finalSnapshots.add(chest.createSnapshot());
-            }
-        }
-        for (AbstractAetherChest resident : residentParents.values()) {
-            if (!resident.isRemoved() && resident.consumeDirty()) {
-                finalSnapshots.add(resident.createSnapshot());
-            }
-        }
-        if (!finalSnapshots.isEmpty()) {
-            databaseService.saveBatchAsync(finalSnapshots).join();
-            plugin.getLogger().info("Saved " + finalSnapshots.size() + " dirty chests during shutdown.");
-        }
-        databaseService.close();
+        lifecycle.shutdownFlushBlocking();
     }
 
     public void reloadProfiles() {
-        plugin.getCarrierBridge().onProfileConfigReload();
-        for (AbstractAetherChest resident : residentParents.values()) {
-            ChestProfile updated = plugin.getPluginConfig().profile(resident.getProfile().id());
-            if (updated != null && updated.chestType() == resident.getChestType()) {
-                resident.updateProfile(updated);
-            }
-        }
-        for (AbstractAetherChest chest : activeChests.values()) {
-            ChestProfile updated = plugin.getPluginConfig().profile(chest.getProfile().id());
-            if (updated == null || updated.chestType() != chest.getChestType()) {
-                continue;
-            }
-            Location loc = chest.getPosition().toLocation();
-            if (loc == null) {
-                continue;
-            }
-            Runnable updateTask = () -> {
-                chest.updateProfile(updated);
-                if (!(chest instanceof LinkedAetherChest)) {
-                    syncChildrenOfParent(chest.getPosition());
-                }
-            };
-            if (Bukkit.isOwnedByCurrentRegion(loc)) {
-                updateTask.run();
-            } else {
-                Bukkit.getRegionScheduler().execute(plugin, loc, updateTask);
-            }
-        }
-    }
-
-    private void syncChildrenOfParent(BlockPosKey parentPos) {
-        Set<BlockPosKey> children = linkedChildrenByParent.get(parentPos);
-        if (children == null || children.isEmpty()) {
-            return;
-        }
-        for (BlockPosKey childPos : List.copyOf(children)) {
-            AbstractAetherChest child = activeChests.get(childPos);
-            if (child instanceof LinkedAetherChest linked && !linked.isRemoved()) {
-                Location childLoc = childPos.toLocation();
-                if (childLoc != null) {
-                    Runnable syncTask = () -> {
-                        syncChestTicker(linked);
-                        plugin.getHologramService().onChestProfileUpdated(linked);
-                    };
-                    if (Bukkit.isOwnedByCurrentRegion(childLoc)) {
-                        syncTask.run();
-                    } else {
-                        Bukkit.getRegionScheduler().execute(plugin, childLoc, syncTask);
-                    }
-                }
-            }
-        }
-    }
-
-    private void destroyPendingLinkedBlock(BlockPosKey pos, UnloadedChestData data) {
-        Location loc = pos.toLocation();
-        if (loc != null && loc.isChunkLoaded()) {
-            Block block = loc.getBlock();
-            boolean custom = plugin.getCarrierBridge().isCustomChestBlock(block);
-            boolean vanilla = ItemUtil.isContainerMaterial(block.getType());
-            if (custom || vanilla) {
-                ItemStack drop = createUnboundLinkedChestItem(data.profile(), 1);
-                block.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), drop);
-                if (custom) {
-                    plugin.getCarrierBridge().removeCustomBlock(loc);
-                } else {
-                    plugin.getNmsBridge().removeBlockEntity(loc);
-                    block.setType(Material.AIR);
-                }
-            }
-        }
-        databaseService.deleteAsync(pos);
-    }
-
-    private static ChestSnapshot toLinkedSnapshot(UnloadedChestData data, LinkState state) {
-        return new ChestSnapshot(
-                data.position(),
-                data.placer().toString(),
-                data.placerName(),
-                data.profile().id(),
-                ChestType.LINKED_CHEST,
-                new byte[0],
-                new byte[0],
-                "0",
-                "-1",
-                state == LinkState.ACTIVE ? data.linkedParent() : null,
-                state
-        );
+        lifecycle.reloadProfiles();
     }
 
     public Collection<AetherChest> getActiveChests() {
-        return Collections.unmodifiableCollection(activeChests.values());
+        return lifecycle.getActiveChests();
     }
 
     public void syncChestTicker(AbstractAetherChest chest) {
-        if (chest.isRemoved() || !chest.needsTicking()) {
-            unregisterChestTicker(chest);
-            return;
-        }
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
-        ChunkTickerEntry entry = chunkTickers.computeIfAbsent(chunkKey, ChunkTickerEntry::new);
-        ChunkTickerHandle tickerToRegister;
-        synchronized (entry) {
-            if (chest.isRemoved() || !chest.needsTicking()) {
-                entry.tickingChests.remove(chest);
-                if (entry.tickingChests.isEmpty()) {
-                    disposeNativeTicker(chunkKey, entry);
-                } else if (entry.nativeTicker != null) {
-                    entry.nativeTicker.onChunkTopologyChanged();
-                }
-                return;
-            }
-            entry.tickingChests.add(chest);
-            if (entry.nativeTicker != null) {
-                entry.nativeTicker.onChunkTopologyChanged();
-            }
-            tickerToRegister = ensureNativeTickerLocked(chunkKey, entry, chest.getPosition());
-        }
-        if (tickerToRegister != null) {
-            registerNativeTickerOnRegion(chest.getPosition(), tickerToRegister);
-        }
+        lifecycle.syncChestTicker(chest);
     }
 
     public void unregisterChestTicker(AbstractAetherChest chest) {
-        unregisterNativeTickerEntry(chest);
+        lifecycle.unregisterChestTicker(chest);
     }
 
-    private void unregisterNativeTickerEntry(AbstractAetherChest chest) {
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
-        ChunkTickerEntry entry = chunkTickers.get(chunkKey);
-        if (entry == null) {
-            return;
-        }
-        synchronized (entry) {
-            if (!entry.tickingChests.remove(chest)) {
-                return;
-            }
-            if (entry.tickingChests.isEmpty()) {
-                disposeNativeTicker(chunkKey, entry);
-            } else if (entry.nativeTicker != null) {
-                entry.nativeTicker.onChunkTopologyChanged();
-            }
-        }
+    void syncChildrenOfParent(BlockPosKey parentPos) {
+        lifecycle.syncChildrenOfParent(parentPos);
     }
 
-    private void cancelChunkTicker(ChunkKey chunkKey) {
-        ChunkTickerEntry entry = chunkTickers.remove(chunkKey);
-        if (entry == null) {
-            return;
-        }
-        synchronized (entry) {
-            if (entry.nativeTicker != null) {
-                entry.nativeTicker.markRemoved();
-                entry.nativeTicker = null;
-            }
-            entry.tickingChests.clear();
-        }
+    void destroyPendingLinkedBlock(BlockPosKey pos, UnloadedChestData data) {
+        lifecycle.destroyPendingLinkedBlock(pos, data);
     }
 
-    private void cancelAllChunkTickers() {
-        for (ChunkKey key : List.copyOf(chunkTickers.keySet())) {
-            cancelChunkTicker(key);
-        }
+    static ChestSnapshot toLinkedSnapshot(UnloadedChestData data, LinkState state) {
+        return ChestLifecycleSupport.toLinkedSnapshot(data, state);
     }
 
-    private void disposeNativeTicker(ChunkKey chunkKey, ChunkTickerEntry entry) {
-        if (entry.nativeTicker != null) {
-            entry.nativeTicker.markRemoved();
-            entry.nativeTicker = null;
-        }
-        chunkTickers.remove(chunkKey, entry);
+    void cancelChunkTicker(ChunkKey chunkKey) {
+        lifecycle.cancelChunkTicker(chunkKey);
     }
 
-    private @Nullable ChunkTickerHandle ensureNativeTickerLocked(
-            ChunkKey chunkKey,
-            ChunkTickerEntry entry,
-            BlockPosKey anchorSource
-    ) {
-        if (entry.nativeTicker != null && !entry.nativeTicker.isRemoved()) {
-            return null;
-        }
-        World world = Bukkit.getWorld(chunkKey.worldName());
-        if (world == null || !world.isChunkLoaded(chunkKey.chunkX(), chunkKey.chunkZ())) {
-            return null;
-        }
-        ChunkTickerHandle ticker = plugin.getNmsBridge().createChunkTicker(
-                world,
-                chunkKey,
-                entry.tickingChests,
-                anchorSource,
-                () -> reconcileExhaustedTicker(chunkKey, entry)
-        );
-        entry.nativeTicker = ticker;
-        return ticker;
+    void cancelAllChunkTickers() {
+        lifecycle.cancelAllChunkTickers();
     }
 
-    private void reconcileExhaustedTicker(ChunkKey chunkKey, ChunkTickerEntry entry) {
-        ChunkTickerHandle replacement;
-        BlockPosKey anchorPos;
-        synchronized (entry) {
-            if (entry.tickingChests.isEmpty()) {
-                disposeNativeTicker(chunkKey, entry);
-                return;
-            }
-            AbstractAetherChest first = entry.tickingChests.iterator().next();
-            anchorPos = first.getPosition();
-            replacement = ensureNativeTickerLocked(chunkKey, entry, anchorPos);
-        }
-        if (replacement != null) {
-            registerNativeTickerOnRegion(anchorPos, replacement);
-        }
+    AbstractAetherChest activateFromUnloadedLocked(UnloadedChestData data) {
+        return lifecycle.activateFromUnloadedLocked(data);
     }
 
-    private void registerNativeTickerOnRegion(BlockPosKey pos, ChunkTickerHandle ticker) {
-        Location loc = pos.toLocation();
-        if (loc == null) {
-            return;
-        }
-        Runnable register = () -> {
-            if (!ticker.isRemoved() && loc.isChunkLoaded() && loc.getWorld() != null) {
-                plugin.getNmsBridge().registerChunkTicker(loc.getWorld(), ticker);
-            }
-        };
-        if (Bukkit.isOwnedByCurrentRegion(loc)) {
-            register.run();
-        } else {
-            Bukkit.getRegionScheduler().execute(plugin, loc, register);
-        }
+    AbstractAetherChest instantiateAndLoad(UnloadedChestData data) {
+        return lifecycle.instantiateAndLoad(data);
     }
 
-    private AbstractAetherChest activateFromUnloadedLocked(UnloadedChestData data) {
-        AbstractAetherChest chest = activeChests.get(data.position());
-        if (chest != null) {
-            return chest;
-        }
-        chest = instantiateAndLoad(data);
-        registerActiveChest(chest);
-        return chest;
+    AbstractAetherChest instantiateChest(UUID ownerUuid, @Nullable String ownerName, BlockPosKey pos, ChestProfile profile) {
+        return lifecycle.instantiateChest(ownerUuid, ownerName, pos, profile);
     }
 
-    private AbstractAetherChest instantiateAndLoad(UnloadedChestData data) {
-        AbstractAetherChest chest = instantiateChest(data.placer(), data.placerName(), data.position(), data.profile());
-        if (chest instanceof RegularAetherChest regular) {
-            regular.loadFromUnloaded(data);
-        } else if (chest instanceof StorageUnitChest storage) {
-            storage.loadFromUnloaded(data);
-        } else if (chest instanceof LinkedAetherChest linked) {
-            linked.loadFromUnloaded(data);
-        }
-        if ((data.placerName() == null || data.placerName().isBlank())
-                && chest.getPlacerName() != null
-                && !chest.getPlacerName().isBlank()) {
-            chest.markDirty();
-        }
-        return chest;
+    void registerActiveChest(AbstractAetherChest chest) {
+        lifecycle.registerActiveChest(chest);
     }
 
-    private AbstractAetherChest instantiateChest(
-            UUID placer,
-            @Nullable String placerName,
-            BlockPosKey pos,
-            ChestProfile profile
-    ) {
-        return switch (profile.chestType()) {
-            case STORAGE_UNIT -> new StorageUnitChest(plugin, placer, placerName, pos, profile);
-            case LINKED_CHEST -> new LinkedAetherChest(plugin, placer, placerName, pos, profile);
-            case CHEST -> new RegularAetherChest(plugin, placer, placerName, pos, profile);
-        };
-    }
-
-    private void registerActiveChest(AbstractAetherChest chest) {
-        activeChests.put(chest.getPosition(), chest);
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
-        chestsByChunk.computeIfAbsent(chunkKey, k -> ConcurrentHashMap.newKeySet()).add(chest);
-    }
-
-    private void closeViewersSafely(AbstractAetherChest chest) {
-        Set<HumanEntity> viewers = new HashSet<>(chest.getBlockEntityViewers());
-        for (Inventory page : chest.getPages()) {
-            viewers.addAll(page.getViewers());
-        }
-        for (HumanEntity viewer : viewers) {
-            if (Bukkit.isOwnedByCurrentRegion(viewer)) {
-                viewer.closeInventory();
-            } else {
-                viewer.getScheduler().run(plugin, task -> viewer.closeInventory(), null);
-            }
-        }
-    }
-
-    private static final class ChunkTickerEntry {
-        private final ChunkKey chunkKey;
-        private final Set<AbstractAetherChest> tickingChests = ConcurrentHashMap.newKeySet();
-        private volatile @Nullable ChunkTickerHandle nativeTicker;
-
-        private ChunkTickerEntry(ChunkKey chunkKey) {
-            this.chunkKey = chunkKey;
-        }
+    void closeViewersSafely(AbstractAetherChest chest) {
+        lifecycle.closeViewersSafely(chest);
     }
 }

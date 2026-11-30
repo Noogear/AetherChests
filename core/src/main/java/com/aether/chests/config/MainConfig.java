@@ -1,5 +1,7 @@
 package com.aether.chests.config;
 
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
@@ -24,13 +26,13 @@ import java.util.List;
         "适配 Paper & Folia 1.21.4+ 现代化箱子插件",
         "内置价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录"
 })
-@Version(value = 1, key = "config-version", autoBackup = true)
+@Version(value = 2, key = "config-version", autoBackup = true)
 public record MainConfig(
         @Comment("数据库存储配置（支持 SQLITE / MYSQL / MARIADB）")
         @Default("zh_CN")
         String locale,
 
-        DatabaseSettings database,
+        DatabaseConfigSection database,
 
         @Comment("全局运行参数")
         GeneralSettings settings,
@@ -53,7 +55,7 @@ public record MainConfig(
     public MainConfig {
         if (locale == null || locale.isBlank()) { locale = "zh_CN"; }
         if (database == null) {
-            database = DatabaseSettings.DEFAULT;
+            database = DatabaseConfigSection.defaults("aetherchests", "SQLITE", "data/storage.db", 10);
         }
         if (settings == null) {
             settings = GeneralSettings.DEFAULT;
@@ -72,11 +74,6 @@ public record MainConfig(
         }
     }
 
-    public enum DatabaseType {
-        SQLITE,
-        MYSQL,
-        MARIADB
-    }
 
     public enum StackerProviderType {
         AUTO,
@@ -89,94 +86,12 @@ public record MainConfig(
         DESTROY
     }
 
-    public record DatabaseSettings(
-            @Comment("支持: SQLITE / MYSQL / MARIADB")
-            @Default("SQLITE")
-            DatabaseType type,
-
-            @NonBlank
-            @Default("localhost")
-            String host,
-
-            @Range(min = 1, max = 65535, clamp = true)
-            @Default("3306")
-            int port,
-
-            @NonBlank
-            @Default("aetherchests")
-            String database,
-
-            @NonBlank
-            @Default("root")
-            String username,
-
-            @Default("password")
-            String password,
-
-            @Default("aether_")
-            String tablePrefix,
-
-            @Default("false")
-            boolean useSsl,
-
-            @Default("true")
-            boolean allowPublicKeyRetrieval,
-
-            @Range(min = 1, max = 64, clamp = true)
-            @Default("8")
-            int maxPoolSize,
-
-            @Comment("定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在区块卸载和关服时保存）")
-            @Range(min = 0, clamp = true)
-            @Default("1200")
-            long autoSaveIntervalTicks,
-
-            @Comment("是否自动删除所在世界已不存在的数据记录")
-            @Default("false")
-            boolean deleteInvalidWorld
-    ) {
-        public static final DatabaseSettings DEFAULT = new DatabaseSettings(
-                DatabaseType.SQLITE,
-                "localhost",
-                3306,
-                "aetherchests",
-                "root",
-                "password",
-                "aether_",
-                false,
-                true,
-                8,
-                1200L,
-                false
-        );
-
-        public DatabaseSettings {
-            if (type == null) {
-                type = DatabaseType.SQLITE;
-            }
-            if (host == null || host.isBlank()) {
-                host = "localhost";
-            }
-            if (database == null || database.isBlank()) {
-                database = "aetherchests";
-            }
-            if (username == null || username.isBlank()) {
-                username = "root";
-            }
-            if (password == null) {
-                password = "password";
-            }
-            if (tablePrefix == null) {
-                tablePrefix = "aether_";
-            }
-        }
-    }
 
     public record GeneralSettings(
             @Comment("吸取箱允许吸取的最大掉落物 pickupDelay（原版 32767 表示永久不可拾取）")
             @Range(min = 0, max = 32767, clamp = true)
             @Default("32767")
-            int maximumPickupDelay,
+            @Key("max-pickup-delay") int maximumPickupDelay,
 
             @Comment("破坏无限存储单元时最多掉落多少组物品（-1 表示全部掉落，0 表示不掉落）")
             @Range(min = -1, clamp = true)
@@ -300,13 +215,23 @@ public record MainConfig(
     }
 
     public record StorageUnitGuiSettings(
+            @Key("layout")
+            List<String> layout,
+
             @Key("empty-display-item")
             EmptyDisplayItem emptyDisplayItem,
 
             @Key("filled-display-item")
             FilledDisplayItem filledDisplayItem
     ) {
+        public StorageUnitGuiSettings(EmptyDisplayItem emptyDisplayItem, FilledDisplayItem filledDisplayItem) {
+            this(List.of("`##I##`"), emptyDisplayItem, filledDisplayItem);
+        }
+
         public StorageUnitGuiSettings {
+            if (layout == null || layout.isEmpty()) {
+                layout = List.of("`##I##`");
+            }
             if (emptyDisplayItem == null) {
                 emptyDisplayItem = new EmptyDisplayItem();
             }

@@ -1,5 +1,9 @@
 package com.aether.chests.config;
 
+import com.aether.config.paper.MessageBundle;
+
+import com.aether.config.common.DatabaseConfigSection;
+
 import com.aether.config.core.AetherDataLayout;
 
 import com.aether.config.bind.SyncMode;
@@ -42,10 +46,11 @@ import java.util.function.Function;
 public final class PluginConfig {
 
     private static final String[] DEFAULT_CHEST_RESOURCES = {
-            "chests/storage_units.yml",
+            "chests/storage-units.yml",
+            "menus/storage-unit.yml",
             "chests/collectors.yml",
-            "chests/sell_chests.yml",
-            "chests/linked_chests.yml"
+            "chests/sell-chests.yml",
+            "chests/linked-chests.yml"
     };
 
     public record ReloadReport(
@@ -66,6 +71,7 @@ public final class PluginConfig {
     private final ConfigManager configManager;
     private final ConfigHandle<MainConfig> mainHandle;
     private final ConfigHandle<PricesConfig> pricesHandle;
+    private final ConfigHandle<MainConfig.StorageUnitGuiSettings> storageUnitMenuHandle;
     private final DirectoryConfig<ChestProfile> chestsDirectory;
     private final Consumer<ConfigDiagnostics> diagnosticConsumer;
     private final Consumer<String> infoSink;
@@ -76,7 +82,7 @@ public final class PluginConfig {
     public PluginConfig(
             ConfigManager configManager,
             AetherChestsPlugin plugin,
-            MessageService messageService
+            MessageBundle messageService
     ) {
         this(
                 configManager,
@@ -118,6 +124,12 @@ public final class PluginConfig {
                 layout.settingFile("prices"),
                 resourceProvider,
                 layout.settingResource("prices")
+        );
+        this.storageUnitMenuHandle = configManager.load(
+                MainConfig.StorageUnitGuiSettings.class,
+                layout.menuFile("storage-unit"),
+                resourceProvider,
+                layout.menuResource("storage-unit")
         );
         this.chestsDirectory = configManager.directory(dataDirectory.resolve("chests"))
                 .<ChestProfile>factory((id, section) ->
@@ -188,6 +200,7 @@ public final class PluginConfig {
     public ReloadReport reload() {
         ReloadResult<MainConfig> mainRes = mainHandle.reload();
         ReloadResult<PricesConfig> pricesRes = pricesHandle.reload();
+        storageUnitMenuHandle.reload();
         ReloadResult<Map<String, ChestProfile>> chestsRes = chestsDirectory.reload();
 
         ConfigDiagnostics combined = new ConfigDiagnostics();
@@ -270,7 +283,7 @@ public final class PluginConfig {
         return mainHandle.get();
     }
 
-    public MainConfig.DatabaseSettings database() {
+    public DatabaseConfigSection database() {
         return mainHandle.get().database();
     }
 
@@ -287,7 +300,7 @@ public final class PluginConfig {
     }
 
     public MainConfig.StorageUnitGuiSettings storageUnitGui() {
-        return mainHandle.get().storageUnitGui();
+        return storageUnitMenuHandle.get();
     }
 
     public MainConfig.LinkedChestSettings linkedChest() {
