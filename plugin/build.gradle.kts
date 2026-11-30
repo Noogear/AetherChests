@@ -55,4 +55,9 @@ extra["aetherIncludeSparrow"] = false
 extra["aetherSlimProjects"] = listOf(":api", ":core", ":nms:v1_21_4", ":nms:v1_21_6", ":nms:v1_21_9", ":nms:v26_1", ":nms:v26_3")
 extra["aetherMojangManifest"] = true
 
-apply(from = rootProject.projectDir.parentFile.resolve("AetherLib/gradle/aether-dual-packaging.gradle"))
+val dualPackagingScript = listOf(
+    rootProject.projectDir.resolve(".ci-aetherlib/gradle/aether-dual-packaging.gradle"),
+    rootProject.projectDir.parentFile.resolve("AetherLib/gradle/aether-dual-packaging.gradle")
+).firstOrNull { it.exists() }
+    ?: error("Cannot locate AetherLib/gradle/aether-dual-packaging.gradle in .ci-aetherlib or ../AetherLib")
+apply(from = dualPackagingScript)
