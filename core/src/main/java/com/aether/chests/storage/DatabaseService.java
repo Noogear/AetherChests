@@ -67,7 +67,7 @@ public final class DatabaseService {
                 db.database(),
                 db.username(),
                 db.password(),
-                db.prefix(),
+                db.tablePrefix(),
                 db.maxPoolSize(),
                 10_000L,
                 extraParams

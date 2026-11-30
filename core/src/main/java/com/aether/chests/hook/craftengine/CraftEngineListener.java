@@ -69,7 +69,7 @@ public final class CraftEngineListener implements Listener {
             BlockPosKey parentPos = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
             if (parentPos == null) {
                 event.setCancelled(true);
-                plugin.getMessageService().send(player, "linked-chest-unbound");
+                plugin.getMessageService().send(player, "linked.unbound");
                 return;
             }
             BlockPosKey placedPos = BlockPosKey.of(loc);
@@ -98,7 +98,7 @@ public final class CraftEngineListener implements Listener {
                 if (!appearance.isCustomBlock() && ItemUtil.isDoubleChestMaterial(appearance.vanillaMaterial())
                         && BlockListener.hasDoubleChestNeighbor(loc.getBlock())) {
                     event.setCancelled(true);
-                    plugin.getMessageService().send(player, "double-chest-blocked");
+                    plugin.getMessageService().send(player, "chest.double-chest-blocked");
                     return;
                 }
                 CraftEngineBlocks.remove(loc.getBlock(), false);
@@ -116,7 +116,7 @@ public final class CraftEngineListener implements Listener {
             }
             plugin.getMessageService().send(
                     player,
-                    "chest-placed",
+                    "chest.placed",
                     Placeholder.component("name", itemProfile.displayName())
             );
             return;
@@ -129,7 +129,7 @@ public final class CraftEngineListener implements Listener {
                 if (!appearance.isCustomBlock() && ItemUtil.isDoubleChestMaterial(appearance.vanillaMaterial())
                         && BlockListener.hasDoubleChestNeighbor(loc.getBlock())) {
                     event.setCancelled(true);
-                    plugin.getMessageService().send(player, "double-chest-blocked");
+                    plugin.getMessageService().send(player, "chest.double-chest-blocked");
                     return;
                 }
                 CraftEngineBlocks.remove(loc.getBlock(), false);
@@ -144,7 +144,7 @@ public final class CraftEngineListener implements Listener {
                 );
                 plugin.getMessageService().send(
                         player,
-                        "chest-placed",
+                        "chest.placed",
                         Placeholder.component("name", itemProfile.displayName())
                 );
                 return;
@@ -173,7 +173,7 @@ public final class CraftEngineListener implements Listener {
         if (itemProfile != null) {
             plugin.getMessageService().send(
                     player,
-                    "chest-placed",
+                    "chest.placed",
                     Placeholder.component("name", profile.displayName())
             );
         }
@@ -232,7 +232,7 @@ public final class CraftEngineListener implements Listener {
             if (bukkitPlayer != null) {
                 plugin.getMessageService().send(
                         bukkitPlayer,
-                        "chest-broken",
+                        "chest.broken",
                         Placeholder.component("name", profile.displayName())
                 );
             }

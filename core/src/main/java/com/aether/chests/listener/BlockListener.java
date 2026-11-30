@@ -81,7 +81,7 @@ public final class BlockListener implements Listener {
     }
 
     public static void notifyAdjacentSpecialChestBlocked(AetherChestsPlugin plugin, Player player) {
-        plugin.getMessageService().send(player, "adjacent-special-chest-blocked");
+        plugin.getMessageService().send(player, "chest.adjacent-special-chest-blocked");
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -127,7 +127,7 @@ public final class BlockListener implements Listener {
             }
             if (profile != null || plugin.getChestManager().getChest(neighbor.getLocation()) != null) {
                 event.setCancelled(true);
-                plugin.getMessageService().send(event.getPlayer(), "double-chest-blocked");
+                plugin.getMessageService().send(event.getPlayer(), "chest.double-chest-blocked");
                 return;
             }
         }
@@ -157,7 +157,7 @@ public final class BlockListener implements Listener {
             BlockPosKey parentPos = plugin.getChestManager().resolveLinkedParentFromItem(event.getItemInHand());
             if (parentPos == null) {
                 event.setCancelled(true);
-                plugin.getMessageService().send(player, "linked-chest-unbound");
+                plugin.getMessageService().send(player, "linked.unbound");
                 return;
             }
             BlockPosKey placedPos = BlockPosKey.of(placed.getLocation());
@@ -192,7 +192,7 @@ public final class BlockListener implements Listener {
         }
         plugin.getMessageService().send(
                 player,
-                "chest-placed",
+                "chest.placed",
                 Placeholder.component("name", profile.displayName())
         );
     }
@@ -243,7 +243,7 @@ public final class BlockListener implements Listener {
         if (profile.chestType() == ChestType.LINKED_CHEST) {
             parentPos = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
             if (parentPos == null) {
-                plugin.getMessageService().send(player, "linked-chest-unbound");
+                plugin.getMessageService().send(player, "linked.unbound");
                 return;
             }
         }
@@ -282,7 +282,7 @@ public final class BlockListener implements Listener {
 
         if (!useCustomBlock && ItemUtil.isDoubleChestMaterial(appearance.vanillaMaterial())
                 && hasDoubleChestNeighbor(targetBlock)) {
-            plugin.getMessageService().send(player, "double-chest-blocked");
+            plugin.getMessageService().send(player, "chest.double-chest-blocked");
             return;
         }
 
@@ -293,7 +293,7 @@ public final class BlockListener implements Listener {
 
         Location targetLoc = targetBlock.getLocation();
         if (!plugin.getProtectionService().canPlaceFast(player, targetLoc)) {
-            plugin.getMessageService().send(player, "protection-no-permission");
+            plugin.getMessageService().send(player, "chest.protection-no-permission");
             return;
         }
 
@@ -376,7 +376,7 @@ public final class BlockListener implements Listener {
 
         plugin.getMessageService().send(
                 player,
-                "chest-placed",
+                "chest.placed",
                 Placeholder.component("name", profile.displayName())
         );
     }
@@ -418,7 +418,7 @@ public final class BlockListener implements Listener {
 
         plugin.getMessageService().send(
                 player,
-                "chest-broken",
+                "chest.broken",
                 Placeholder.component("name", profile.displayName())
         );
     }

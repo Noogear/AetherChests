@@ -182,10 +182,8 @@ public record MessagesConfig(
         return Map.copyOf(map);
     }
 
-    private static void putBoth(Map<String, String> map, String dotted, String flat, @Nullable String value) {
-        String v = nonNull(value);
-        map.put(dotted, v);
-        map.put(flat, v);
+    private static void putBoth(Map<String, String> map, String dotted, String ignored, @Nullable String value) {
+        map.put(dotted, nonNull(value));
     }
 
     private static String nonNull(@Nullable String s) {

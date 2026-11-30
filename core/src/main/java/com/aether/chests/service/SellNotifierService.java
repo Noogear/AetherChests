@@ -85,7 +85,7 @@ public final class SellNotifierService {
                 if (!player.isOnline()) {
                     return;
                 }
-                plugin.getMessageService().send(player, "sell-notify-header");
+                plugin.getMessageService().send(player, "sell.header");
                 BigDecimal total = BigDecimal.ZERO;
                 for (Map.Entry<Material, SaleBucket> itemEntry : map.entrySet()) {
                     int qty = itemEntry.getValue().amount.get();
@@ -94,7 +94,7 @@ public final class SellNotifierService {
                     if (detailed) {
                         plugin.getMessageService().send(
                                 player,
-                                "sell-notify-line",
+                                "sell.line",
                                 Placeholder.unparsed("amount", String.valueOf(qty)),
                                 Placeholder.component("item", Component.translatable(itemEntry.getKey().translationKey())),
                                 Placeholder.unparsed("price", NumberFormatUtil.formatMoney(money, compact))
@@ -103,7 +103,7 @@ public final class SellNotifierService {
                 }
                 plugin.getMessageService().send(
                         player,
-                        "sell-notify-footer",
+                        "sell.footer",
                         Placeholder.unparsed("total", NumberFormatUtil.formatMoney(total, compact))
                 );
             }, null);

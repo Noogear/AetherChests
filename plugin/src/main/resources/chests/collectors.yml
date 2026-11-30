@@ -8,7 +8,7 @@ chests:
     carrier:
       item:
         material: CHEST
-        name: '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient> <gray>(放置激活)'
+        name: '<gradient:#f59e0b:#fbbf24>区块收集箱</gradient> <gray>(放置激活)'
         lore:
           - '<gray>自动吸取当前区块内的掉落物'
       block:
@@ -35,7 +35,7 @@ chests:
       allow-output: true
     visuals:
       # 支持 {page}、{pages}、{owner}、{placer} 等占位符
-      title: '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient>'
+      title: '<gradient:#f59e0b:#fbbf24>区块收集箱</gradient>'
       particles:
         idle:
           - type: FLAME
@@ -64,4 +64,4 @@ chests:
           enabled: false
         # 不含动态占位符时将在加载期预编译，运行期零文本刷新开销
         lines:
-          - '<gradient:#f59e0b:#fbbf24><bold>区块收集箱</bold></gradient>'
+          - '<gradient:#f59e0b:#fbbf24>区块收集箱</gradient>'

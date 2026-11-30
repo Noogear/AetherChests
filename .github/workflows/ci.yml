@@ -72,7 +72,7 @@ jobs:
       - name: Run tests and build plugin jar
         run: |
           chmod +x gradlew
-          ./gradlew check :plugin:shadowJar \
+          ./gradlew check :plugin:shadowJar :plugin:slimShadowJar \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.java.installations.paths="${{ steps.java25.outputs.path }},${{ steps.java21.outputs.path }}" \
             --no-daemon --stacktrace

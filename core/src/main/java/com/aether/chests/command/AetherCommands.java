@@ -93,7 +93,7 @@ public final class AetherCommands {
         PlayerSelectorArgumentResolver resolver = ctx.getArgument("target", PlayerSelectorArgumentResolver.class);
         List<Player> targets = resolver.resolve(ctx.getSource());
         if (targets.isEmpty()) {
-            plugin.getMessageService().send(sender, "invalid-player", Placeholder.unparsed("player", "unknown"));
+            plugin.getMessageService().send(sender, "common.invalid-player", Placeholder.unparsed("player", "unknown"));
             return Command.SINGLE_SUCCESS;
         }
         Player target = targets.get(0);
@@ -101,7 +101,7 @@ public final class AetherCommands {
         String chestId = StringArgumentType.getString(ctx, "chest");
         ChestProfile profile = plugin.getPluginConfig().profile(chestId);
         if (profile == null) {
-            plugin.getMessageService().send(sender, "invalid-chest", Placeholder.unparsed("chest", chestId));
+            plugin.getMessageService().send(sender, "common.invalid-chest", Placeholder.unparsed("chest", chestId));
             return Command.SINGLE_SUCCESS;
         }
 
@@ -124,8 +124,8 @@ public final class AetherCommands {
                 .resolver(Placeholder.unparsed("amount", String.valueOf(amount)))
                 .resolver(Placeholder.component("name", profile.displayName()))
                 .build();
-        plugin.getMessageService().send(sender, "chest-give-sender", placeholders);
-        plugin.getMessageService().send(target, "chest-give-receiver", placeholders);
+        plugin.getMessageService().send(sender, "chest.give-sender", placeholders);
+        plugin.getMessageService().send(target, "chest.give-receiver", placeholders);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -134,11 +134,11 @@ public final class AetherCommands {
         String chestId = StringArgumentType.getString(ctx, "chest");
         ChestProfile profile = plugin.getPluginConfig().profile(chestId);
         if (profile == null) {
-            plugin.getMessageService().send(sender, "invalid-chest", Placeholder.unparsed("chest", chestId));
+            plugin.getMessageService().send(sender, "common.invalid-chest", Placeholder.unparsed("chest", chestId));
             return Command.SINGLE_SUCCESS;
         }
 
-        plugin.getMessageService().send(sender, "info-header", Placeholder.unparsed("id", profile.id()));
+        plugin.getMessageService().send(sender, "info.header", Placeholder.unparsed("id", profile.id()));
         sendInfoLine(sender, "类型 (type)", profile.chestType().name());
         String handDesc = profile.carrier().craftEngineItemId() != null
                 ? "CE:" + profile.carrier().craftEngineItemId()
@@ -152,7 +152,7 @@ public final class AetherCommands {
             sendInfoLine(sender, "放置外观覆盖父箱", profile.carrier().overrideParentBlock() ? blockDesc : "继承父箱");
             sendInfoLine(sender, "粒子效果覆盖父箱", profile.visuals().overrideParentParticles()
                     ? "开启 (常驻 " + profile.visuals().idleParticles().size() + ")" : "继承父箱");
-            plugin.getMessageService().send(sender, "info-footer");
+            plugin.getMessageService().send(sender, "info.footer");
             return Command.SINGLE_SUCCESS;
         }
         sendInfoLine(sender, "放置方块", blockDesc);
@@ -176,12 +176,12 @@ public final class AetherCommands {
         sendInfoLine(sender, "全息显示", profile.visuals().hologram().enabled() ? "开启" : "关闭");
         sendInfoLine(sender, "售卖模式 (接口)", profile.sell().enabled() ? "开启 (x" + profile.sell().multiplier() + ")" : "关闭");
         sendInfoLine(sender, "破坏自动拾取", String.valueOf(profile.interaction().autoCollect()));
-        plugin.getMessageService().send(sender, "info-footer");
+        plugin.getMessageService().send(sender, "info.footer");
         return Command.SINGLE_SUCCESS;
     }
 
     private void sendInfoLine(CommandSender sender, String key, String value) {
-        plugin.getMessageService().send(sender, "info-line",
+        plugin.getMessageService().send(sender, "info.line",
                 Placeholder.unparsed("key", key),
                 Placeholder.unparsed("value", value));
     }
@@ -189,9 +189,9 @@ public final class AetherCommands {
     private int executeList(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
         Collection<ChestProfile> profiles = plugin.getPluginConfig().allProfiles();
-        plugin.getMessageService().send(sender, "list-header", Placeholder.unparsed("count", String.valueOf(profiles.size())));
+        plugin.getMessageService().send(sender, "list.header", Placeholder.unparsed("count", String.valueOf(profiles.size())));
         for (ChestProfile profile : profiles) {
-            plugin.getMessageService().send(sender, "list-entry",
+            plugin.getMessageService().send(sender, "list.entry",
                     Placeholder.unparsed("id", profile.id()),
                     Placeholder.unparsed("type", profile.chestType().name()),
                     Placeholder.component("display", profile.displayName()));
@@ -231,16 +231,16 @@ public final class AetherCommands {
             sender.sendMessage(plugin.getMessageService().deserialize(
                     "<prefix><yellow>部分配置存在错误，已自动回滚保留先前有效快照，请根据诊断提示修复后重试。"));
         } else {
-            plugin.getMessageService().send(sender, "reload-success");
+            plugin.getMessageService().send(sender, "common.reload-success");
         }
         return Command.SINGLE_SUCCESS;
     }
 
     private int executeSave(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
-        plugin.getMessageService().send(sender, "save-started");
+        plugin.getMessageService().send(sender, "common.save-started");
         plugin.getChestManager().flushDirtyAsync().thenAccept(count ->
-                plugin.getMessageService().send(sender, "save-finished",
+                plugin.getMessageService().send(sender, "common.save-finished",
                         Placeholder.unparsed("count", String.valueOf(count))));
         return Command.SINGLE_SUCCESS;
     }

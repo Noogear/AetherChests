@@ -490,13 +490,13 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     @Override
     public void openPage(Player player, int page) {
         if (isRemoved() || isPendingDestroy() || isLinkedInvalidated()) {
-            plugin.getMessageService().send(player, "linked-chest-invalidated");
+            plugin.getMessageService().send(player, "linked.invalidated");
             return;
         }
         refreshOwnerChain(player);
         AbstractAetherChest backing = resolveBackingChest();
         if (backing == this) {
-            plugin.getMessageService().send(player, "linked-chest-invalidated");
+            plugin.getMessageService().send(player, "linked.invalidated");
             return;
         }
         if (backing instanceof StorageUnitChest storage) {

@@ -59,13 +59,13 @@ public final class LinkedChestListener implements Listener {
 
         event.setCancelled(true);
         if (clickedChest.isLinkedInvalidated() || clickedChest.isPendingDestroy()) {
-            plugin.getMessageService().send(player, "linked-chest-parent-missing");
+            plugin.getMessageService().send(player, "linked.parent-missing");
             return;
         }
 
         AbstractAetherChest rootParent = clickedChest.resolveBackingChest();
         if (rootParent == null || rootParent.isRemoved() || rootParent instanceof LinkedAetherChest) {
-            plugin.getMessageService().send(player, "linked-chest-parent-missing");
+            plugin.getMessageService().send(player, "linked.parent-missing");
             return;
         }
 
@@ -76,7 +76,7 @@ public final class LinkedChestListener implements Listener {
                 && !rootParent.isOwnedBy(player.getUniqueId())) {
             plugin.getMessageService().send(
                     player,
-                    "linked-chest-not-owner",
+                    "linked.not-owner",
                     Placeholder.unparsed("owner", rootParent.resolveOwnerDisplayName())
             );
             return;
@@ -84,7 +84,7 @@ public final class LinkedChestListener implements Listener {
 
         if (plugin.getPluginConfig().linkedChest().requireParentContainerPermission()
                 && !plugin.getProtectionService().canOpenContainer(player, clicked, event.getBlockFace())) {
-            plugin.getMessageService().send(player, "protection-no-permission");
+            plugin.getMessageService().send(player, "chest.protection-no-permission");
             return;
         }
 
@@ -119,6 +119,6 @@ public final class LinkedChestListener implements Listener {
                 .resolver(Placeholder.unparsed("y", String.valueOf(parentPos.y())))
                 .resolver(Placeholder.unparsed("z", String.valueOf(parentPos.z())))
                 .build();
-        plugin.getMessageService().send(player, "linked-chest-bound", placeholders);
+        plugin.getMessageService().send(player, "linked.bound", placeholders);
     }
 }

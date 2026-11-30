@@ -46,7 +46,7 @@ public final class InventoryListener implements Listener {
         }
         if (chest.isLinkedInvalidated() || chest.isPendingDestroy()) {
             event.setCancelled(true);
-            plugin.getMessageService().send(event.getPlayer(), "linked-chest-invalidated");
+            plugin.getMessageService().send(event.getPlayer(), "linked.invalidated");
             return;
         }
 

@@ -1212,8 +1212,9 @@ class AetherChestsUnitTest {
         Files.createDirectories(dataDir.resolve("lang")); Files.writeString(dataDir.resolve("lang/zh_CN.yml"), """
                 # Custom user header comment
                 prefix: '<aqua>[AC] '
-                no-permission: '<prefix><red>Custom denied'
-                no-permision: 'typo'
+                common:
+                  no-permission: '<prefix><red>Custom denied'
+                  no-permision: 'typo'
                 """, StandardCharsets.UTF_8);
 
         ConfigManager manager = PluginConfig.createConfigManager();

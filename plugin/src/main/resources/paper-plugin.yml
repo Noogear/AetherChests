@@ -24,7 +24,7 @@ dependencies:
 
 permissions:
   aetherchests.admin:
-    description: Grants access to all AetherChests commands
+    description: 拥有 AetherChests 全部管理权限
     default: op
     children:
       aetherchests.give: true
@@ -33,23 +33,23 @@ permissions:
       aetherchests.reload: true
       aetherchests.save: true
   aetherchests.give:
-    description: Give custom chests to players
+    description: 给予玩家自定义特殊箱子
     default: op
   aetherchests.info:
-    description: Inspect chest profile details
+    description: 查看指定箱子模板详情
     default: op
   aetherchests.list:
-    description: List registered chest profiles
+    description: 查看已加载的箱子模板列表
     default: op
   aetherchests.reload:
-    description: Reload AetherChests configuration
+    description: 热重载 AetherChests 配置与语言文件
     default: op
   aetherchests.save:
-    description: Manually flush dirty chests to database
+    description: 手动将脏数据异步写入数据库
     default: op
   aetherchests.bypass.owner:
-    description: Bypass linked chest owner checks
+    description: 绕过链接箱所有者校验
     default: false
   aetherchests.bypass.protection:
-    description: Bypass territory/skyblock protection probes in AetherChests
+    description: 绕过 AetherChests 的领地与空岛保护检测
     default: false

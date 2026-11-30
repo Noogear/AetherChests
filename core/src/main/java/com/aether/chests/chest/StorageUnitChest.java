@@ -1126,10 +1126,10 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     private void notifyDepositFailure(Player player, org.bukkit.inventory.ItemStack attempted) {
         StorageSnapshot snap = captureSnapshot();
         if (snap.amount().signum() > 0 && !snap.storedItem().isEmpty() && !snap.storedItem().isSimilar(attempted)) {
-            plugin.getMessageService().send(player, "storage-wrong-item",
+            plugin.getMessageService().send(player, "storage.wrong-item",
                     Placeholder.component("item", resolveItemName(snap.storedItem())));
         } else {
-            plugin.getMessageService().send(player, "storage-full");
+            plugin.getMessageService().send(player, "storage.full");
         }
     }
 

@@ -247,7 +247,7 @@ public final class ChestManager {
 
     public boolean validateLinkedChestPlacement(Player player, @Nullable AbstractAetherChest parent) {
         if (parent == null || parent.isRemoved() || parent instanceof LinkedAetherChest) {
-            plugin.getMessageService().send(player, "linked-chest-parent-missing");
+            plugin.getMessageService().send(player, "linked.parent-missing");
             return false;
         }
         parent.refreshOwnerIfMatches(player);
@@ -256,7 +256,7 @@ public final class ChestManager {
                 && !parent.isOwnedBy(player.getUniqueId())) {
             plugin.getMessageService().send(
                     player,
-                    "linked-chest-not-owner",
+                    "linked.not-owner",
                     Placeholder.unparsed("owner", parent.resolveOwnerDisplayName())
             );
             return false;

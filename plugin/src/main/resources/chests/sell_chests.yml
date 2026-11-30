@@ -8,7 +8,7 @@ chests:
     carrier:
       item:
         material: CHEST
-        name: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient> <gray>(放置激活)'
+        name: '<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <gray>(放置激活)'
         lore:
           - '<gray>自动通过售卖接口出售箱内物品'
       block:
@@ -28,7 +28,7 @@ chests:
       allow-output: true
     visuals:
       # 支持 {page}、{pages}、{owner}、{placer} 等占位符
-      title: '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient> <dark_gray>| <dark_purple>{owner}'
+      title: '<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <dark_gray>| <dark_purple>{owner}'
       particles:
         idle:
           - type: WITCH
@@ -54,5 +54,5 @@ chests:
         icon:
           enabled: false
         lines:
-          - '<gradient:#ec4899:#f472b6><bold>自动售卖箱</bold></gradient>'
-          - '<gray>近 {sales_window_minutes} 分钟销售额: <gold><bold>{sales_window}</bold>'
+          - '<gradient:#ec4899:#f472b6>自动售卖箱</gradient>'
+          - '<gray>近 {sales_window_minutes} 分钟销售额: <gold>{sales_window}'

@@ -51,7 +51,10 @@ tasks.named<Jar>("jar") {
 
 tasks.named<ShadowJar>("shadowJar") {
     archiveBaseName.set("AetherChests")
-    archiveClassifier.set("")
+    archiveClassifier.set("full")
+    exclude("com/aether/chests/loader/**")
+    exclude("META-INF/maven/**")
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
     dependencies {
         exclude(dependency("org.yaml:snakeyaml"))
     }
@@ -64,6 +67,56 @@ tasks.named<ShadowJar>("shadowJar") {
     }
 }
 
+val generateSlimResources = tasks.register("generateSlimResources") {
+    val inputYml = file("src/main/resources/paper-plugin.yml")
+    val outDir = layout.buildDirectory.dir("generated/slim-resources")
+    val ver = project.version.toString()
+    inputs.file(inputYml)
+    inputs.property("version", ver)
+    outputs.dir(outDir)
+    doLast {
+        val targetDir = outDir.get().asFile
+        targetDir.mkdirs()
+        val content = inputYml.readText(Charsets.UTF_8)
+            .replace("\${version}", ver)
+            .replace(
+                "main: com.aether.chests.AetherChestsPlugin",
+                "main: com.aether.chests.AetherChestsPlugin\nloader: com.aether.chests.loader.AetherChestsLoader"
+            )
+        targetDir.resolve("paper-plugin.yml").writeText(content, Charsets.UTF_8)
+    }
+}
+
+val slimShadowJar = tasks.register<ShadowJar>("slimShadowJar") {
+    dependsOn(generateSlimResources, tasks.named("classes"))
+    archiveBaseName.set("AetherChests")
+    archiveClassifier.set("slim")
+    from(sourceSets.main.get().output) {
+        exclude("paper-plugin.yml")
+    }
+    from(generateSlimResources)
+    configurations = listOf(project.configurations.runtimeClasspath.get())
+    exclude("META-INF/maven/**")
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
+    dependencies {
+        include(project(":api"))
+        include(project(":core"))
+        include(project(":nms:v1_21_4"))
+        include(project(":nms:v1_21_6"))
+        include(project(":nms:v1_21_9"))
+        include(project(":nms:v26_1"))
+        include(project(":nms:v26_3"))
+        include(dependency("com.aether:.*"))
+        exclude(dependency("org.yaml:snakeyaml"))
+    }
+    listOf("config", "common", "runtime", "database", "command", "hologram", "packet").forEach { pkg ->
+        relocate("com.aether.$pkg", "com.aether.chests.libs.aether.$pkg")
+    }
+    manifest {
+        attributes("Paperweight-Mappings-Namespace" to "mojang")
+    }
+}
+
 tasks.named("assemble") {
-    dependsOn(tasks.named("shadowJar"))
+    dependsOn(tasks.named("shadowJar"), slimShadowJar)
 }

@@ -125,7 +125,7 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
         }
         if (chest.isLinkedInvalidated() || chest.isPendingDestroy()) {
             if (plugin != null) {
-                plugin.getMessageService().send(bukkitPlayer, "linked-chest-invalidated");
+                plugin.getMessageService().send(bukkitPlayer, "linked.invalidated");
             }
             return InteractionResult.SUCCESS_AND_CANCEL;
         }

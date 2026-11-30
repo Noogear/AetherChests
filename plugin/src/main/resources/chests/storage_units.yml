@@ -10,7 +10,7 @@ chests:
       item:
         material: CHEST
         # material: 'craftengine:my_pack:storage_unit_item'
-        name: '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient> <gray>(放置激活)'
+        name: '<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <gray>(放置激活)'
         lore:
           - '<gray>可无限存储单一种类物品'
           - '<gray>原生兼容漏斗自动推入与抽取'
@@ -31,7 +31,7 @@ chests:
       allow-output: true
     visuals:
       # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
-      title: '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
+      title: '<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
       particles:
         idle:
           - type: ENCHANT
@@ -67,11 +67,11 @@ chests:
           billboard: CENTER
           hide-when-empty: true     # 空箱时自动隐藏图标；设为 false 可配合 empty-material 显示占位材质
         lines:
-          - '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
+          - '<gradient:#38bdf8:#818cf8>无限存储单元</gradient>'
           - '<gray>物品: <white>{item_name}'
           - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
         empty-lines:
-          - '<gradient:#38bdf8:#818cf8><bold>无限存储单元</bold></gradient>'
+          - '<gradient:#38bdf8:#818cf8>无限存储单元</gradient>'
           - '<gray>状态: <yellow>空存储单元'
 
   suction_storage:
@@ -79,7 +79,7 @@ chests:
     carrier:
       item:
         material: TRAPPED_CHEST
-        name: '<gradient:#10b981:#34d399><bold>吸取存储单元</bold></gradient> <gray>(放置激活)'
+        name: '<gradient:#10b981:#34d399>吸取存储单元</gradient> <gray>(放置激活)'
         lore:
           - '<gray>结合无限存储与 6 格范围自动吸取'
           - '<gray>破坏时自动收集进背包'
@@ -103,7 +103,7 @@ chests:
       allow-output: true
     visuals:
       # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
-      title: '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
+      title: '<gradient:#10b981:#34d399>自动吸取存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}'
       particles:
         idle:
           - type: TOTEM_OF_UNDYING
@@ -137,9 +137,9 @@ chests:
           billboard: CENTER
           hide-when-empty: true
         lines:
-          - '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient>'
+          - '<gradient:#10b981:#34d399>自动吸取存储单元</gradient>'
           - '<gray>物品: <white>{item_name}'
           - '<gray>数量: <gold>{amount_formatted} <dark_gray>/ <aqua>{max_amount}'
         empty-lines:
-          - '<gradient:#10b981:#34d399><bold>自动吸取存储单元</bold></gradient>'
+          - '<gradient:#10b981:#34d399>自动吸取存储单元</gradient>'
           - '<gray>状态: <yellow>空存储单元'

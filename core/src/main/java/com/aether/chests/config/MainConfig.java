@@ -135,8 +135,6 @@ public record MainConfig(
             @Default("false")
             boolean deleteInvalidWorld
     ) {
-        public String prefix() { return tablePrefix; }
-
         public static final DatabaseSettings DEFAULT = new DatabaseSettings(
                 DatabaseType.SQLITE,
                 "localhost",
