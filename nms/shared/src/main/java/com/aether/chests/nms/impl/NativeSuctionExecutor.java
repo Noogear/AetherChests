@@ -387,7 +387,7 @@ public final class NativeSuctionExecutor {
             double maxZ
     ) {
         AABB unionAabb = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
-        int maxPickupDelay = plugin.getPluginConfig().settings().maximumPickupDelay();
+        int maxPickupDelay = plugin.getPluginConfig().settings().maxPickupDelay();
         BlockPosKey anchorPos = work.activeEntries.get(bandStart).chest.getPosition();
         int ownChunkX = anchorPos.x() >> 4;
         int ownChunkZ = anchorPos.z() >> 4;
@@ -692,7 +692,7 @@ public final class NativeSuctionExecutor {
             return false;
         }
 
-        int maxPickupDelay = plugin.getPluginConfig().settings().maximumPickupDelay();
+        int maxPickupDelay = plugin.getPluginConfig().settings().maxPickupDelay();
         boolean hasFilters = SuctionService.hasItemFilters(suction);
         boolean useNmsFastPath = plugin.isDefaultStackerProvider();
         BlockPosKey chestPos = chest.getPosition();

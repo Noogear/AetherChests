@@ -5,7 +5,6 @@ import com.aether.config.common.DatabaseConfigSection;
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
-import com.aether.config.annotation.Key;
 import com.aether.config.annotation.NonBlank;
 import com.aether.config.annotation.PostLoad;
 import com.aether.config.annotation.Range;
@@ -43,11 +42,9 @@ public record MainConfig(
         @Comment("PacketEvents 软依赖发包全息配置（未安装 PacketEvents 时自动禁用）")
         HologramSettings hologram,
 
-        @Key("storage-unit-gui")
         @Comment("无限存储单元 5 格漏斗界面显示配置（支持 MiniMessage 与占位符）")
         StorageUnitGuiSettings storageUnitGui,
 
-        @Key("linked-chest")
         @Comment("链接箱配置")
         LinkedChestSettings linkedChest
 ) {
@@ -91,7 +88,7 @@ public record MainConfig(
             @Comment("吸取箱允许吸取的最大掉落物 pickupDelay（原版 32767 表示永久不可拾取）")
             @Range(min = 0, max = 32767, clamp = true)
             @Default("32767")
-            @Key("max-pickup-delay") int maximumPickupDelay,
+            int maxPickupDelay,
 
             @Comment("破坏无限存储单元时最多掉落多少组物品（-1 表示全部掉落，0 表示不掉落）")
             @Range(min = -1, clamp = true)
@@ -215,13 +212,10 @@ public record MainConfig(
     }
 
     public record StorageUnitGuiSettings(
-            @Key("layout")
             List<String> layout,
 
-            @Key("empty-display-item")
             EmptyDisplayItem emptyDisplayItem,
 
-            @Key("filled-display-item")
             FilledDisplayItem filledDisplayItem
     ) {
         public StorageUnitGuiSettings(EmptyDisplayItem emptyDisplayItem, FilledDisplayItem filledDisplayItem) {
