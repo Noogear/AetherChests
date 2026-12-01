@@ -47,7 +47,6 @@ public final class PluginConfig {
 
     private static final String[] DEFAULT_CHEST_RESOURCES = {
             "chests/storage-units.yml",
-            "menus/storage-unit.yml",
             "chests/collectors.yml",
             "chests/sell-chests.yml",
             "chests/linked-chests.yml"
@@ -71,7 +70,6 @@ public final class PluginConfig {
     private final ConfigManager configManager;
     private final ConfigHandle<MainConfig> mainHandle;
     private final ConfigHandle<PricesConfig> pricesHandle;
-    private final ConfigHandle<MainConfig.StorageUnitGuiSettings> storageUnitMenuHandle;
     private final DirectoryConfig<ChestProfile> chestsDirectory;
     private final Consumer<ConfigDiagnostics> diagnosticConsumer;
     private final Consumer<String> infoSink;
@@ -124,12 +122,6 @@ public final class PluginConfig {
                 layout.settingFile("prices"),
                 resourceProvider,
                 layout.settingResource("prices")
-        );
-        this.storageUnitMenuHandle = configManager.load(
-                MainConfig.StorageUnitGuiSettings.class,
-                layout.menuFile("storage-unit"),
-                resourceProvider,
-                layout.menuResource("storage-unit")
         );
         this.chestsDirectory = configManager.directory(dataDirectory.resolve("chests"))
                 .<ChestProfile>factory((id, section) ->
@@ -200,7 +192,6 @@ public final class PluginConfig {
     public ReloadReport reload() {
         ReloadResult<MainConfig> mainRes = mainHandle.reload();
         ReloadResult<PricesConfig> pricesRes = pricesHandle.reload();
-        storageUnitMenuHandle.reload();
         ReloadResult<Map<String, ChestProfile>> chestsRes = chestsDirectory.reload();
 
         ConfigDiagnostics combined = new ConfigDiagnostics();
@@ -299,9 +290,6 @@ public final class PluginConfig {
         return mainHandle.get().hologram();
     }
 
-    public MainConfig.StorageUnitGuiSettings storageUnitGui() {
-        return storageUnitMenuHandle.get();
-    }
 
     public MainConfig.LinkedChestSettings linkedChest() {
         return mainHandle.get().linkedChest();

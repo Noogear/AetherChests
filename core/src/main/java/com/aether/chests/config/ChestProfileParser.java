@@ -12,6 +12,7 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.HologramSpec;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.model.ParticleSpec;
+import com.aether.chests.api.model.StorageUnitGuiSpec;
 import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -52,7 +53,10 @@ public final class ChestProfileParser {
     private static final Set<String> SUCTION_KEYS = Set.of("enabled", "chunk", "range", "whitelist", "blacklist");
     private static final Set<String> SELL_KEYS = Set.of("enabled", "multiplier", "deposit-method");
     private static final Set<String> INTERACTION_KEYS = Set.of("auto-collect", "has-signal", "allow-input", "allow-output");
-    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram");
+    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram", "gui");
+    private static final Set<String> STORAGE_GUI_KEYS = Set.of("empty-display-item", "filled-display-item");
+    private static final Set<String> EMPTY_GUI_ITEM_KEYS = Set.of("material", "name", "lore", "glow", "hide-tooltip", "item-model", "custom-model-data");
+    private static final Set<String> FILLED_GUI_ITEM_KEYS = Set.of("name", "lore", "glow");
     private static final Set<String> PARTICLE_GROUP_KEYS = Set.of("override-parent", "idle", "open");
     private static final Set<String> HOLOGRAM_KEYS = Set.of(
             "enabled", "override-parent", "refresh-interval-ticks", "offset",
@@ -114,7 +118,7 @@ public final class ChestProfileParser {
         ChestProfile.CarrierSpec carrier = parseCarrier(id, chestType, section.section("carrier"), itemFactory);
         ChestProfile.StorageSpec storage = parseStorage(id, chestType, section.section("storage"));
         ChestProfile.SuctionSpec suction = parseSuction(section.section("suction"));
-        ChestProfile.SellSpec sell = parseSell(section.section("sell"));
+        ChestProfile.SellSpec sell = parseSell(id, chestType, section.section("sell"));
         ChestProfile.InteractionSpec interaction = parseInteraction(section.section("interaction"));
         ChestProfile.VisualSpec visuals = parseVisuals(id, chestType, section.section("visuals"), titleRenderer);
 
@@ -309,13 +313,27 @@ public final class ChestProfileParser {
         );
     }
 
-    private static ChestProfile.SellSpec parseSell(ConfigSection sell) {
+    /**
+     * Parses {@code sell} configuration; auto-sell is only supported on {@link ChestType#CHEST}
+     * profiles (and {@link ChestType#LINKED_CHEST} proxies inheriting from a {@code CHEST} parent).
+     */
+    private static ChestProfile.SellSpec parseSell(String id, ChestType chestType, ConfigSection sell) {
         if (sell.isEmpty()) {
             return ChestProfile.SellSpec.DISABLED;
         }
         sell.warnUnknownKeys(SELL_KEYS);
         boolean enabled = sell.getBoolean("enabled", false);
         if (!enabled) {
+            return ChestProfile.SellSpec.DISABLED;
+        }
+        if (chestType != ChestType.CHEST) {
+            sell.diagnostics().warn(
+                    DiagnosticCategory.VALIDATION,
+                    sell.span(),
+                    sell.fullPath("enabled"),
+                    "Chest '" + id + "' (type " + chestType + ") cannot enable sell; "
+                            + "auto-sell is only supported for CHEST."
+            );
             return ChestProfile.SellSpec.DISABLED;
         }
         double multiplier = sell.getDouble("multiplier", 1.0, 0.0, 1_000_000.0);
@@ -378,7 +396,8 @@ public final class ChestProfileParser {
         }
 
         HologramSpec hologram = parseHologram(id, chestType, visuals.section("hologram"), titleRenderer);
-        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram);
+        StorageUnitGuiSpec gui = parseStorageGui(id, chestType, visuals);
+        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram, gui);
     }
 
     private static HologramSpec parseHologram(
@@ -582,4 +601,63 @@ public final class ChestProfileParser {
         }
         return Bukkit.getServer() == null || material.isItem();
     }
+
+    private static StorageUnitGuiSpec parseStorageGui(String id, ChestType chestType, ConfigSection visuals) {
+        if (!visuals.has("gui")) {
+            return StorageUnitGuiSpec.DEFAULT;
+        }
+        ConfigSection gui = visuals.section("gui");
+        if (chestType != ChestType.STORAGE_UNIT) {
+            visuals.diagnostics().warn(
+                    DiagnosticCategory.VALIDATION,
+                    gui.span(),
+                    visuals.fullPath("gui"),
+                    "Chest '" + id + "' (type " + chestType + ") cannot configure visuals.gui; "
+                            + "embedded Hopper GUI customization is only supported for STORAGE_UNIT."
+            );
+            return StorageUnitGuiSpec.DEFAULT;
+        }
+        if (gui.isEmpty()) {
+            return StorageUnitGuiSpec.DEFAULT;
+        }
+        gui.warnUnknownKeys(STORAGE_GUI_KEYS);
+
+        StorageUnitGuiSpec.EmptyDisplaySpec emptySpec = StorageUnitGuiSpec.DEFAULT_EMPTY;
+        if (gui.has("empty-display-item")) {
+            ConfigSection empty = gui.section("empty-display-item");
+            empty.warnUnknownKeys(EMPTY_GUI_ITEM_KEYS);
+            Material mat = empty.has("material")
+                    ? Material.matchMaterial(empty.getString("material", "BLACK_STAINED_GLASS_PANE"))
+                    : StorageUnitGuiSpec.DEFAULT_EMPTY.material();
+            if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
+                empty.diagnostics().warn(
+                        DiagnosticCategory.VALIDATION,
+                        empty.span(),
+                        empty.fullPath("material"),
+                        "Unsupported GUI item material in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE."
+                );
+                mat = StorageUnitGuiSpec.DEFAULT_EMPTY.material();
+            }
+            String eName = empty.getString("name", StorageUnitGuiSpec.DEFAULT_EMPTY.name());
+            List<String> eLore = empty.has("lore") ? empty.getStringList("lore") : StorageUnitGuiSpec.DEFAULT_EMPTY.lore();
+            boolean eGlow = empty.getBoolean("glow", false);
+            boolean eHide = empty.getBoolean("hide-tooltip", false);
+            String eModel = empty.getString("item-model", null);
+            Integer eCmd = empty.has("custom-model-data") ? empty.getInt("custom-model-data", 0) : null;
+            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(mat, eName, eLore, eGlow, eHide, eModel, eCmd);
+        }
+
+        StorageUnitGuiSpec.FilledDisplaySpec filledSpec = StorageUnitGuiSpec.DEFAULT_FILLED;
+        if (gui.has("filled-display-item")) {
+            ConfigSection filled = gui.section("filled-display-item");
+            filled.warnUnknownKeys(FILLED_GUI_ITEM_KEYS);
+            String fName = filled.getString("name", StorageUnitGuiSpec.DEFAULT_FILLED.name());
+            List<String> fLore = filled.has("lore") ? filled.getStringList("lore") : StorageUnitGuiSpec.DEFAULT_FILLED.lore();
+            boolean fGlow = filled.getBoolean("glow", false);
+            filledSpec = new StorageUnitGuiSpec.FilledDisplaySpec(fName, fLore, fGlow);
+        }
+
+        return new StorageUnitGuiSpec(emptySpec, filledSpec);
+    }
+
 }

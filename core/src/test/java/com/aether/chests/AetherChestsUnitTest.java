@@ -1444,7 +1444,7 @@ class AetherChestsUnitTest {
                 ),
                 ChestProfile.SellSpec.DISABLED,
                 ChestProfile.InteractionSpec.DEFAULT,
-                new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of(), com.aether.chests.api.model.HologramSpec.DISABLED)
+                new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of(), com.aether.chests.api.model.HologramSpec.DISABLED, com.aether.chests.api.model.StorageUnitGuiSpec.DEFAULT)
         );
     }
 }

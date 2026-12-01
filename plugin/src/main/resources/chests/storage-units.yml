@@ -1,5 +1,5 @@
 ############################################################
-#             存储单元与吸取存储单元定义（单文件多箱子）       #
+#    存储单元与吸取存储单元定义（STORAGE_UNIT 不支持 sell 自动售卖）#
 ############################################################
 
 chests:
@@ -36,6 +36,33 @@ chests:
     visuals:
       # 存储单元专属：{item_name}、{amount_exact}、{amount_formatted}、{max_amount}；通用：{owner}、{placer}
       title: "<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}"
+      # 5 格漏斗界面槽位 0/1/3/4 的状态展示物品配置（仅 STORAGE_UNIT 类型支持，槽位 2 始终保留为存取交互位）
+      gui:
+        empty-display-item:
+          material: BLACK_STAINED_GLASS_PANE
+          name: "<gray>空存储单元"
+          lore:
+            - "<dark_gray>────────────────────"
+            - "<gray>当前状态: <yellow>未绑定物品"
+            - "<gray>已存数量: <white>0 <gray>/ <aqua>{max_amount}</aqua>"
+            - "<dark_gray>────────────────────"
+            - "<green>▶ 点击中间格或 Shift+点击背包物品存入"
+          glow: false
+          hide-tooltip: false
+        filled-display-item:
+          name: "<aqua>{item_name} <dark_gray>| <gold>存储单元"
+          lore:
+            - "<dark_gray>────────────────────"
+            - "<gray>精确数量: <gold>{amount_exact}"
+            - "<gray>简写数量: <yellow>{amount_formatted}"
+            - "<gray>存储上限: <aqua>{max_amount}"
+            - "<dark_gray>────────────────────"
+            - "<green>▶ 左键空手点中间格: <white>取出 1 组"
+            - "<green>▶ 右键空手点中间格: <white>取出 1 个"
+            - "<green>▶ Shift+点击中间格: <white>直接取出至背包"
+            - "<green>▶ 拿着物品点击中间格: <white>存入 (右键存1个)"
+            - "<green>▶ Shift+点击背包同类物品: <white>批量存入"
+          glow: false
       particles:
         idle:
           - type: ENCHANT

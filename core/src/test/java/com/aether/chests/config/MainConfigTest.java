@@ -23,4 +23,51 @@ class MainConfigTest {
         assertEquals("127.0.0.1", db.host());
         assertEquals("aether", db.database());
     }
+
+    @Test
+    void visualsGuiParsesForStorageUnitAndWarnsOnChestType() {
+        var cm = PluginConfig.createConfigManager();
+        var diag = new com.aether.config.diagnostic.ConfigDiagnostics();
+        String yaml = """
+                type: CHEST
+                carrier:
+                  item:
+                    material: CHEST
+                  block:
+                    material: CHEST
+                visuals:
+                  title: "<gray>Normal"
+                  gui:
+                    empty-display-item:
+                      material: BARRIER
+                """;
+        var sec = cm.parseSection("test-chest.yml", new java.io.StringReader(yaml), diag);
+        var parsed = ChestProfileParser.parse("bad_gui", sec, net.kyori.adventure.text.Component::text, (m, s) -> null);
+        assertTrue(parsed.isPresent());
+        assertTrue(diag.hasWarnings(), "Expected warning when visuals.gui is configured on CHEST type");
+        assertTrue(diag.formatAll().contains("only supported for STORAGE_UNIT"));
+    }
+
+    @Test
+    void sellEnabledWarnsOnNonChestType() {
+        var cm = PluginConfig.createConfigManager();
+        var diag = new com.aether.config.diagnostic.ConfigDiagnostics();
+        String yaml = """
+                type: STORAGE_UNIT
+                carrier:
+                  item:
+                    material: CHEST
+                  block:
+                    material: CHEST
+                sell:
+                  enabled: true
+                  multiplier: 1.5
+                """;
+        var sec = cm.parseSection("test-sell.yml", new java.io.StringReader(yaml), diag);
+        var parsed = ChestProfileParser.parse("bad_sell", sec, net.kyori.adventure.text.Component::text, (m, s) -> null);
+        assertTrue(parsed.isPresent());
+        assertFalse(parsed.get().sell().enabled());
+        assertTrue(diag.hasWarnings(), "Expected warning when sell.enabled=true on STORAGE_UNIT");
+        assertTrue(diag.formatAll().contains("auto-sell is only supported for CHEST"));
+    }
 }

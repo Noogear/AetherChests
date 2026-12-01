@@ -27,10 +27,11 @@ import java.util.List;
 })
 @Version(value = 2, key = "config-version", autoBackup = true)
 public record MainConfig(
-        @Comment("数据库存储配置（支持 SQLITE / MYSQL / MARIADB）")
+        @Comment("插件默认语言（支持 zh_CN / en_US）")
         @Default("zh_CN")
         String locale,
 
+        @Comment("数据库存储配置（支持 SQLITE / MYSQL / MARIADB）")
         DatabaseConfigSection database,
 
         @Comment("全局运行参数")
@@ -41,9 +42,6 @@ public record MainConfig(
 
         @Comment("PacketEvents 软依赖发包全息配置（未安装 PacketEvents 时自动禁用）")
         HologramSettings hologram,
-
-        @Comment("无限存储单元 5 格漏斗界面显示配置（支持 MiniMessage 与占位符）")
-        StorageUnitGuiSettings storageUnitGui,
 
         @Comment("链接箱配置")
         LinkedChestSettings linkedChest
@@ -62,9 +60,6 @@ public record MainConfig(
         }
         if (hologram == null) {
             hologram = HologramSettings.DEFAULT;
-        }
-        if (storageUnitGui == null) {
-            storageUnitGui = new StorageUnitGuiSettings(new EmptyDisplayItem(), new FilledDisplayItem());
         }
         if (linkedChest == null) {
             linkedChest = new LinkedChestSettings();
@@ -211,136 +206,6 @@ public record MainConfig(
         }
     }
 
-    public record StorageUnitGuiSettings(
-            List<String> layout,
-
-            EmptyDisplayItem emptyDisplayItem,
-
-            FilledDisplayItem filledDisplayItem
-    ) {
-        public StorageUnitGuiSettings(EmptyDisplayItem emptyDisplayItem, FilledDisplayItem filledDisplayItem) {
-            this(List.of("`##I##`"), emptyDisplayItem, filledDisplayItem);
-        }
-
-        public StorageUnitGuiSettings {
-            if (layout == null || layout.isEmpty()) {
-                layout = List.of("`##I##`");
-            }
-            if (emptyDisplayItem == null) {
-                emptyDisplayItem = new EmptyDisplayItem();
-            }
-            if (filledDisplayItem == null) {
-                filledDisplayItem = new FilledDisplayItem();
-            }
-        }
-
-        public Material emptyMaterial() {
-            return emptyDisplayItem.material();
-        }
-
-        public String emptyName() {
-            return emptyDisplayItem.name();
-        }
-
-        public List<String> emptyLore() {
-            return emptyDisplayItem.lore();
-        }
-
-        public String filledName() {
-            return filledDisplayItem.name();
-        }
-
-        public List<String> filledLore() {
-            return filledDisplayItem.lore();
-        }
-    }
-
-    public static final class EmptyDisplayItem {
-        private static final String DEFAULT_NAME = "<gray>空存储单元";
-        private static final List<String> DEFAULT_LORE = List.of(
-                "<dark_gray>────────────────────",
-                "<gray>当前状态: <yellow>未绑定物品",
-                "<gray>已存数量: <white>0 <gray>/ <aqua>{max_amount}</aqua>",
-                "<dark_gray>────────────────────",
-                "<green>▶ 点击中间格或 Shift+点击背包物品存入"
-        );
-
-        @Default("BLACK_STAINED_GLASS_PANE")
-        private Material material = Material.BLACK_STAINED_GLASS_PANE;
-
-        @Default(DEFAULT_NAME)
-        private String name = DEFAULT_NAME;
-
-        private List<String> lore = DEFAULT_LORE;
-
-        @PostLoad
-        void validateAndFreeze(ConfigDiagnostics diagnostics) {
-            if (material == null || (Bukkit.getServer() != null && !material.isItem())) {
-                if (diagnostics != null) {
-                    diagnostics.warn(
-                            DiagnosticCategory.VALIDATION,
-                            SourceSpan.UNKNOWN,
-                            "storage-unit-gui.empty-display-item.material",
-                            "Unsupported GUI item material '" + material + "', falling back to BLACK_STAINED_GLASS_PANE."
-                    );
-                }
-                material = Material.BLACK_STAINED_GLASS_PANE;
-            }
-            if (name == null) {
-                name = DEFAULT_NAME;
-            }
-            lore = lore == null ? List.of() : List.copyOf(lore);
-        }
-
-        public Material material() {
-            return material;
-        }
-
-        public String name() {
-            return name;
-        }
-
-        public List<String> lore() {
-            return lore;
-        }
-    }
-
-    public static final class FilledDisplayItem {
-        private static final String DEFAULT_NAME = "<aqua>{item_name} <dark_gray>| <gold>存储单元";
-        private static final List<String> DEFAULT_LORE = List.of(
-                "<dark_gray>────────────────────",
-                "<gray>精确数量: <gold>{amount_exact}",
-                "<gray>简写数量: <yellow>{amount_formatted}",
-                "<gray>存储上限: <aqua>{max_amount}",
-                "<dark_gray>────────────────────",
-                "<green>▶ 左键空手点中间格: <white>取出 1 组",
-                "<green>▶ 右键空手点中间格: <white>取出 1 个",
-                "<green>▶ Shift+点击中间格: <white>直接取出至背包",
-                "<green>▶ 拿着物品点击中间格: <white>存入 (右键存1个)",
-                "<green>▶ Shift+点击背包同类物品: <white>批量存入"
-        );
-
-        @Default(DEFAULT_NAME)
-        private String name = DEFAULT_NAME;
-
-        private List<String> lore = DEFAULT_LORE;
-
-        @PostLoad
-        void freeze() {
-            if (name == null) {
-                name = DEFAULT_NAME;
-            }
-            lore = lore == null ? List.of() : List.copyOf(lore);
-        }
-
-        public String name() {
-            return name;
-        }
-
-        public List<String> lore() {
-            return lore;
-        }
-    }
 
     public static final class LinkedChestSettings {
         private static final String DEFAULT_BOUND_NAME =

@@ -1,46 +1,46 @@
 # AetherChests 简体中文语言配置（两级模块分节，支持 MiniMessage 与 <key> 占位符）
-prefix: '<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> '
+prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
 common:
-  no-permission: '<red>你没有权限执行此操作。'
-  player-only: '<red>该命令仅限玩家在游戏内执行。'
-  invalid-player: '<red>找不到在线玩家 <white><player></white>。'
-  invalid-chest: '<red>未找到名为 <white><chest></white> 的箱子配置。'
-  invalid-amount: '<red>请输入大于 <yellow>0</yellow> 的有效数量。'
-  reload-success: '<green>配置文件与语言文件已 <aqua>重载完成</aqua>。'
-  save-started: '<gray>正在将待保存箱子数据 <aqua>异步写入</aqua> 数据库...'
-  save-finished: '<green>保存完成，共提交 <yellow><count></yellow> 个变更箱子。'
+  no-permission: "<red>你没有权限执行此操作。"
+  player-only: "<red>该命令仅限玩家在游戏内执行。"
+  invalid-player: "<red>找不到在线玩家 <white><player></white>。"
+  invalid-chest: "<red>未找到名为 <white><chest></white> 的箱子配置。"
+  invalid-amount: "<red>请输入大于 <yellow>0</yellow> 的有效数量。"
+  reload-success: "<green>配置文件与语言文件已 <aqua>重载完成</aqua>。"
+  save-started: "<gray>正在将待保存箱子数据 <aqua>异步写入</aqua> 数据库..."
+  save-finished: "<green>保存完成，共提交 <yellow><count></yellow> 个变更箱子。"
 
 chest:
-  placed: '<green>已放置 <aqua><name></aqua>。'
-  broken: '<yellow>已拆除 <white><name></white>。'
-  give-sender: '<green>已给予 <white><player></white> <yellow>x<amount></yellow> <aqua><name></aqua>。'
-  give-receiver: '<green>你收到了 <yellow>x<amount></yellow> <aqua><name></aqua>。'
-  double-chest-blocked: '<red>特殊箱子不允许与相邻箱子合并为大箱子。'
-  adjacent-special-chest-blocked: '<red>不允许在特殊箱子的相邻六格内再放置特殊箱子。'
-  protection-no-permission: '<red>你在此领地或空岛没有权限操作该箱子。'
+  placed: "<green>已放置 <aqua><name></aqua>。"
+  broken: "<yellow>已拆除 <white><name></white>。"
+  give-sender: "<green>已给予 <white><player></white> <yellow>x<amount></yellow> <aqua><name></aqua>。"
+  give-receiver: "<green>你收到了 <yellow>x<amount></yellow> <aqua><name></aqua>。"
+  double-chest-blocked: "<red>特殊箱子不允许与相邻箱子合并为大箱子。"
+  adjacent-special-chest-blocked: "<red>不允许在特殊箱子的相邻六格内再放置特殊箱子。"
+  protection-no-permission: "<red>你在此领地或空岛没有权限操作该箱子。"
 
 storage:
-  wrong-item: '<red>该存储单元已绑定 <white><item></white>，无法存入其他物品。'
-  full: '<red>该存储单元已达到 <yellow>最大存储上限</yellow>。'
+  wrong-item: "<red>该存储单元已绑定 <white><item></white>，无法存入其他物品。"
+  full: "<red>该存储单元已达到 <yellow>最大存储上限</yellow>。"
 
 linked:
-  unbound: '<red>该链接箱尚未绑定父箱，请手持并 <yellow>左键点击</yellow> 目标箱子进行绑定。'
-  bound: '<green>已将链接箱绑定至 <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>。'
-  parent-missing: '<red>目标父箱不存在或已被破坏，无法链接或放置。'
-  invalidated: '<red>该链接箱所关联的父箱已被破坏，链接已 <yellow>失效</yellow>。'
-  not-owner: '<red>只有父箱主人 <white><owner></white> 才能绑定或放置此链接箱。'
+  unbound: "<red>该链接箱尚未绑定父箱，请手持并 <yellow>左键点击</yellow> 目标箱子进行绑定。"
+  bound: "<green>已将链接箱绑定至 <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>。"
+  parent-missing: "<red>目标父箱不存在或已被破坏，无法链接或放置。"
+  invalidated: "<red>该链接箱所关联的父箱已被破坏，链接已 <yellow>失效</yellow>。"
+  not-owner: "<red>只有父箱主人 <white><owner></white> 才能绑定或放置此链接箱。"
 
 list:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 (<count>)</gradient> <dark_gray>──────'
-  entry: '<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 (<count>)</gradient> <dark_gray>──────"
+  entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
 info:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: <id></gradient> <dark_gray>──────'
-  line: '<gray><key>: <white><value>'
-  footer: '<dark_gray>──────────────────────────────────'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: <id></gradient> <dark_gray>──────"
+  line: "<gray><key>: <white><value>"
+  footer: "<dark_gray>──────────────────────────────────"
 
 sell:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────'
-  line: '<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>'
-  footer: '<dark_gray>└─ <gray>本周期总收益: <gold>+<total></gold>'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────"
+  line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
+  footer: "<dark_gray>└─ <gray>本周期总收益: <gold>+<total></gold>"

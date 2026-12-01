@@ -17,6 +17,7 @@ chests:
     storage:
       rows: 6
       pages: 1
+    # 自动售卖配置（仅 type: CHEST 支持；STORAGE_UNIT 与 LINKED_CHEST 不可直接配置 sell，链接箱自动继承父箱售卖能力）
     sell:
       enabled: true
       multiplier: 1.0

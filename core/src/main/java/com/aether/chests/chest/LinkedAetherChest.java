@@ -316,7 +316,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         if (snap.version() != renderedStateVersion
                 || (checkOwner && (!Objects.equals(parentOwner, renderedStorageParentOwner)
                 || !Objects.equals(ownOwner, renderedStorageOwnOwner)))) {
-            StorageUnitChest.renderStorageGuiInto(plugin, container, snap);
+            StorageUnitChest.renderStorageGuiInto(plugin, container, snap, storage.getProfile());
             container.setTitle(StorageUnitChest.renderStorageTitle(
                     plugin,
                     this,

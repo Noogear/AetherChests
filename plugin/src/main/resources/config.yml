@@ -9,6 +9,7 @@ locale: "zh_CN"
 database:
   # 支持: SQLITE / MYSQL / MARIADB
   type: SQLITE
+  file: "data/storage.db"
   host: "127.0.0.1"
   port: 3306
   database: "aetherchests"
@@ -79,7 +80,7 @@ linked-chest:
   # 左键绑定父箱后，手中已绑定链接箱物品的展示名称与 Lore（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
   bound-item-name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)"
   bound-item-lore:
-    - '<gray>父箱类型: <white>{parent_name}'
-    - '<gray>父箱主人: <aqua>{owner}'
-    - '<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})'
-    - '<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）'
+    - "<gray>父箱类型: <white>{parent_name}"
+    - "<gray>父箱主人: <aqua>{owner}"
+    - "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})"
+    - "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"

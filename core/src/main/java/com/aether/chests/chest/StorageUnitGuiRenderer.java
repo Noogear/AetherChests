@@ -17,6 +17,9 @@ import com.aether.chests.storage.UnloadedChestData;
 import com.aether.chests.util.BlockPosKey;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
+import com.aether.chests.api.model.StorageUnitGuiSpec;
+import com.aether.gui.item.GuiItemSpec;
+import com.aether.gui.item.GuiItems;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -55,21 +58,31 @@ final class StorageUnitGuiRenderer {
     public static void renderStorageGuiInto(
             AetherChestsPlugin plugin,
             PageContainer targetContainer,
-            StorageUnitChest.StorageSnapshot snap
+            StorageUnitChest.StorageSnapshot snap,
+            ChestProfile profile
     ) {
-        MainConfig.StorageUnitGuiSettings guiCfg = plugin.getPluginConfig().storageUnitGui();
+        StorageUnitGuiSpec guiSpec = profile != null ? profile.visuals().gui() : StorageUnitGuiSpec.DEFAULT;
+        StorageUnitGuiSpec.EmptyDisplaySpec empty = guiSpec.emptyDisplayItem();
+        StorageUnitGuiSpec.FilledDisplaySpec filled = guiSpec.filledDisplayItem();
         ItemStack displayStack;
 
         if (snap.amount().signum() <= 0 || snap.storedItem().isEmpty()) {
-            displayStack = new ItemStack(guiCfg.emptyMaterial());
             String maxFormatted = formatMaxAmount(plugin, snap.maxAmount());
             TagResolver resolver = Placeholder.unparsed("max_amount", maxFormatted);
-            displayStack.editMeta(meta -> {
-                meta.displayName(plugin.getMessageService().deserialize(guiCfg.emptyName(), resolver));
-                if (!guiCfg.emptyLore().isEmpty()) {
-                    meta.lore(plugin.getMessageService().deserializeLines(guiCfg.emptyLore(), resolver));
-                }
-            });
+            GuiItemSpec itemSpec = new GuiItemSpec(
+                    empty.material().name(), 1, empty.name(), empty.lore(),
+                    empty.glow(), empty.hideTooltip(), empty.itemModel(), empty.customModelData(),
+                    null, null, List.of(), null
+            );
+            displayStack = GuiItems.fromSpec(
+                    itemSpec,
+                    Material.BLACK_STAINED_GLASS_PANE,
+                    plugin.getMessageService().deserialize(empty.name(), resolver),
+                    plugin.getMessageService().deserializeLines(empty.lore(), resolver),
+                    empty.glow(),
+                    null,
+                    resolver
+            );
         } else {
             displayStack = snap.storedItem().clone();
             displayStack.setAmount(1);
@@ -88,9 +101,12 @@ final class StorageUnitGuiRenderer {
                     .build();
 
             displayStack.editMeta(meta -> {
-                meta.displayName(plugin.getMessageService().deserialize(guiCfg.filledName(), resolver));
-                if (!guiCfg.filledLore().isEmpty()) {
-                    meta.lore(plugin.getMessageService().deserializeLines(guiCfg.filledLore(), resolver));
+                meta.displayName(plugin.getMessageService().deserialize(filled.name(), resolver));
+                if (!filled.lore().isEmpty()) {
+                    meta.lore(plugin.getMessageService().deserializeLines(filled.lore(), resolver));
+                }
+                if (filled.glow()) {
+                    meta.setEnchantmentGlintOverride(true);
                 }
             });
         }

@@ -1,46 +1,46 @@
 # AetherChests English localization (two-level sectioned MiniMessage)
-prefix: '<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> '
+prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
 common:
-  no-permission: '<red>You do not have permission to perform this action.'
-  player-only: '<red>This command can only be executed by a player.'
-  invalid-player: '<red>Online player not found: <white><player></white>.'
-  invalid-chest: '<red>Chest profile not found: <white><chest></white>.'
-  invalid-amount: '<red>Please enter a valid amount greater than <yellow>0</yellow>.'
-  reload-success: '<green>Configuration and language files <aqua>reloaded</aqua>.'
-  save-started: '<gray>Flushing dirty chest data <aqua>asynchronously</aqua>...'
-  save-finished: '<green>Save completed, committed <yellow><count></yellow> modified chests.'
+  no-permission: "<red>You do not have permission to perform this action."
+  player-only: "<red>This command can only be executed by a player."
+  invalid-player: "<red>Online player not found: <white><player></white>."
+  invalid-chest: "<red>Chest profile not found: <white><chest></white>."
+  invalid-amount: "<red>Please enter a valid amount greater than <yellow>0</yellow>."
+  reload-success: "<green>Configuration and language files <aqua>reloaded</aqua>."
+  save-started: "<gray>Flushing dirty chest data <aqua>asynchronously</aqua>..."
+  save-finished: "<green>Save completed, committed <yellow><count></yellow> modified chests."
 
 chest:
-  placed: '<green>Placed <aqua><name></aqua>.'
-  broken: '<yellow>Removed <white><name></white>.'
-  give-sender: '<green>Gave <white><player></white> <yellow>x<amount></yellow> <aqua><name></aqua>.'
-  give-receiver: '<green>You received <yellow>x<amount></yellow> <aqua><name></aqua>.'
-  double-chest-blocked: '<red>Special chests cannot merge into a double chest.'
-  adjacent-special-chest-blocked: '<red>Cannot place a special chest adjacent to another special chest.'
-  protection-no-permission: '<red>You do not have permission to interact with this chest here.'
+  placed: "<green>Placed <aqua><name></aqua>."
+  broken: "<yellow>Removed <white><name></white>."
+  give-sender: "<green>Gave <white><player></white> <yellow>x<amount></yellow> <aqua><name></aqua>."
+  give-receiver: "<green>You received <yellow>x<amount></yellow> <aqua><name></aqua>."
+  double-chest-blocked: "<red>Special chests cannot merge into a double chest."
+  adjacent-special-chest-blocked: "<red>Cannot place a special chest adjacent to another special chest."
+  protection-no-permission: "<red>You do not have permission to interact with this chest here."
 
 storage:
-  wrong-item: '<red>This storage unit is bound to <white><item></white>.'
-  full: '<red>This storage unit has reached its <yellow>maximum capacity</yellow>.'
+  wrong-item: "<red>This storage unit is bound to <white><item></white>."
+  full: "<red>This storage unit has reached its <yellow>maximum capacity</yellow>."
 
 linked:
-  unbound: '<red>This linked chest is unbound. <yellow>Left-click</yellow> a parent chest to bind it.'
-  bound: '<green>Bound linked chest to <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>.'
-  parent-missing: '<red>The bound parent chest no longer exists.'
-  invalidated: '<red>The parent chest was broken; this link is now <yellow>invalid</yellow>.'
-  not-owner: '<red>Only the parent owner <white><owner></white> can bind or place this linked chest.'
+  unbound: "<red>This linked chest is unbound. <yellow>Left-click</yellow> a parent chest to bind it."
+  bound: "<green>Bound linked chest to <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>."
+  parent-missing: "<red>The bound parent chest no longer exists."
+  invalidated: "<red>The parent chest was broken; this link is now <yellow>invalid</yellow>."
+  not-owner: "<red>Only the parent owner <white><owner></white> can bind or place this linked chest."
 
 list:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>Loaded Chest Profiles (<count>)</gradient> <dark_gray>──────'
-  entry: '<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Loaded Chest Profiles (<count>)</gradient> <dark_gray>──────"
+  entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
 info:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>Chest Profile: <id></gradient> <dark_gray>──────'
-  line: '<gray><key>: <white><value>'
-  footer: '<dark_gray>──────────────────────────────────'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Chest Profile: <id></gradient> <dark_gray>──────"
+  line: "<gray><key>: <white><value>"
+  footer: "<dark_gray>──────────────────────────────────"
 
 sell:
-  header: '<dark_gray>────── <gradient:#38bdf8:#818cf8>Auto-Sell Summary</gradient> <dark_gray>──────'
-  line: '<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>'
-  footer: '<dark_gray>└─ <gray>Total earnings: <gold>+<total></gold>'
+  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Auto-Sell Summary</gradient> <dark_gray>──────"
+  line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
+  footer: "<dark_gray>└─ <gray>Total earnings: <gold>+<total></gold>"

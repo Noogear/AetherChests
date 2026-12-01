@@ -99,8 +99,12 @@ public record ChestProfile(
             boolean overrideParentParticles,
             List<ParticleSpec> idleParticles,
             List<ParticleSpec> openParticles,
-            HologramSpec hologram
+            HologramSpec hologram,
+            StorageUnitGuiSpec gui
     ) {
+        public VisualSpec {
+            if (gui == null) gui = StorageUnitGuiSpec.DEFAULT;
+        }
     }
 
     public ItemStack createItemStack(int amount) {

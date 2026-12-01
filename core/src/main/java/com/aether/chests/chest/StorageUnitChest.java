@@ -434,7 +434,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
 
     private void renderDisplayNow() {
         StorageSnapshot snap = captureSnapshot();
-        renderStorageGuiInto(plugin, container, snap);
+        renderStorageGuiInto(plugin, container, snap, getProfile());
         this.renderedDisplayVersion = snap.version();
     }
 
@@ -446,9 +446,10 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     public static void renderStorageGuiInto(
             AetherChestsPlugin plugin,
             PageContainer targetContainer,
-            StorageSnapshot snap
+            StorageSnapshot snap,
+            ChestProfile profile
     ) {
-        StorageUnitGuiRenderer.renderStorageGuiInto(plugin, targetContainer, snap);
+        StorageUnitGuiRenderer.renderStorageGuiInto(plugin, targetContainer, snap, profile);
     }
 
     public static Component renderStorageTitle(
