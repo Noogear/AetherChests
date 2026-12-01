@@ -70,4 +70,41 @@ class MainConfigTest {
         assertTrue(diag.hasWarnings(), "Expected warning when sell.enabled=true on STORAGE_UNIT");
         assertTrue(diag.formatAll().contains("auto-sell is only supported for CHEST"));
     }
+
+    @Test
+    void storageUnitGuiItemSpecsSupportExtendedEmptyFieldsAndRejectFilledGlow() {
+        var cm = PluginConfig.createConfigManager();
+        var diag = new com.aether.config.diagnostic.ConfigDiagnostics();
+        String yaml = """
+                type: STORAGE_UNIT
+                carrier:
+                  item:
+                    material: CHEST
+                  block:
+                    material: CHEST
+                visuals:
+                  title: "<gray>Storage"
+                  gui:
+                    empty-display-item:
+                      material: PLAYER_HEAD
+                      head: "MHF_Chest"
+                      color: "#38bdf8"
+                      item-flags:
+                        - HIDE_ATTRIBUTES
+                    filled-display-item:
+                      name: "<aqua>{item_name}"
+                      lore:
+                        - "<gray>{amount_exact}"
+                      glow: true
+                """;
+        var sec = cm.parseSection("test-storage-gui.yml", new java.io.StringReader(yaml), diag);
+        var parsed = ChestProfileParser.parse("custom_storage", sec, net.kyori.adventure.text.Component::text, (m, s) -> null);
+        assertTrue(parsed.isPresent());
+        var empty = parsed.get().visuals().gui().emptyDisplayItem();
+        assertEquals("MHF_Chest", empty.head());
+        assertEquals("#38bdf8", empty.color());
+        assertEquals(java.util.List.of("HIDE_ATTRIBUTES"), empty.itemFlags());
+        assertTrue(diag.hasWarnings(), "Expected unknown-key warning for filled-display-item.glow");
+        assertTrue(diag.formatAll().contains("glow"));
+    }
 }

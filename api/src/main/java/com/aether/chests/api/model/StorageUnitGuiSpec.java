@@ -26,7 +26,10 @@ public record StorageUnitGuiSpec(
             false,
             false,
             null,
-            null
+            null,
+            null,
+            null,
+            List.of()
     );
 
     public static final FilledDisplaySpec DEFAULT_FILLED = new FilledDisplaySpec(
@@ -42,8 +45,7 @@ public record StorageUnitGuiSpec(
                     "<green>▶ Shift+点击中间格: <white>直接取出至背包",
                     "<green>▶ 拿着物品点击中间格: <white>存入 (右键存1个)",
                     "<green>▶ Shift+点击背包同类物品: <white>批量存入"
-            ),
-            false
+            )
     );
 
     public static final StorageUnitGuiSpec DEFAULT = new StorageUnitGuiSpec(DEFAULT_EMPTY, DEFAULT_FILLED);
@@ -60,19 +62,22 @@ public record StorageUnitGuiSpec(
             boolean glow,
             boolean hideTooltip,
             @Nullable String itemModel,
-            @Nullable Integer customModelData
+            @Nullable Integer customModelData,
+            @Nullable String head,
+            @Nullable String color,
+            List<String> itemFlags
     ) {
         public EmptyDisplaySpec {
             if (material == null) material = Material.BLACK_STAINED_GLASS_PANE;
             if (name == null) name = DEFAULT_EMPTY.name();
             lore = lore != null ? List.copyOf(lore) : List.of();
+            itemFlags = itemFlags != null ? List.copyOf(itemFlags) : List.of();
         }
     }
 
     public record FilledDisplaySpec(
             String name,
-            List<String> lore,
-            boolean glow
+            List<String> lore
     ) {
         public FilledDisplaySpec {
             if (name == null) name = DEFAULT_FILLED.name();

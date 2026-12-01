@@ -62,7 +62,6 @@ chests:
             - "<green>▶ Shift+点击中间格: <white>直接取出至背包"
             - "<green>▶ 拿着物品点击中间格: <white>存入 (右键存1个)"
             - "<green>▶ Shift+点击背包同类物品: <white>批量存入"
-          glow: false
       particles:
         idle:
           - type: ENCHANT

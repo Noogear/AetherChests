@@ -1,21 +1,8 @@
 package com.aether.chests.chest;
 
-import com.aether.config.paper.MessageBundle;
 import com.aether.chests.AetherChestsPlugin;
-import com.aether.chests.api.chest.ChestType;
-import com.aether.chests.api.chest.StorageChest;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.api.model.HologramSpec;
-import com.aether.chests.config.MainConfig;
-import com.aether.chests.platform.BlockEntityHandle;
-import com.aether.chests.platform.NativeItemTemplate;
-import com.aether.chests.platform.NmsPlatformBridge;
 import com.aether.chests.platform.PageContainer;
-import com.aether.chests.storage.ChestSnapshot;
-import com.aether.chests.storage.LinkState;
-import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
-import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
 import com.aether.chests.api.model.StorageUnitGuiSpec;
 import com.aether.gui.item.GuiItemSpec;
@@ -23,29 +10,10 @@ import com.aether.gui.item.GuiItems;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import org.bukkit.Bukkit;
-import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.block.BlockFace;
-import org.bukkit.entity.HumanEntity;
-import org.bukkit.entity.Player;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
-import org.jetbrains.annotations.Nullable;
 import java.math.BigInteger;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 /**
  * Hopper GUI rendering and title formatting helper extracted from {@link StorageUnitChest}.
@@ -72,7 +40,7 @@ final class StorageUnitGuiRenderer {
             GuiItemSpec itemSpec = new GuiItemSpec(
                     empty.material().name(), 1, empty.name(), empty.lore(),
                     empty.glow(), empty.hideTooltip(), empty.itemModel(), empty.customModelData(),
-                    null, null, List.of(), null
+                    empty.head(), empty.color(), empty.itemFlags(), null
             );
             displayStack = GuiItems.fromSpec(
                     itemSpec,
@@ -104,9 +72,6 @@ final class StorageUnitGuiRenderer {
                 meta.displayName(plugin.getMessageService().deserialize(filled.name(), resolver));
                 if (!filled.lore().isEmpty()) {
                     meta.lore(plugin.getMessageService().deserializeLines(filled.lore(), resolver));
-                }
-                if (filled.glow()) {
-                    meta.setEnchantmentGlintOverride(true);
                 }
             });
         }

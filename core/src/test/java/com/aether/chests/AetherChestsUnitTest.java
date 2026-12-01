@@ -413,9 +413,11 @@ class AetherChestsUnitTest {
         Files.writeString(dataDir.resolve("config.yml"), """
                 linked-chest:
                   on-parent-break: DESTROY
-                  bound-item-name: '<light_purple>Linked'
-                  bound-item-lore:
-                    - '<gray>{world}:{x},{y},{z}'
+                  bound-item:
+                    name: "<light_purple>Linked"
+                    lore:
+                      - "<gray>{world}:{x},{y},{z}"
+                    glow: true
                 """, StandardCharsets.UTF_8);
         Path chestsDir = dataDir.resolve("chests");
         Files.createDirectories(chestsDir);
@@ -429,7 +431,7 @@ class AetherChestsUnitTest {
 
         PluginConfig cfg = loadTestConfig(dataDir);
         assertEquals(MainConfig.LinkedChestBreakAction.DESTROY, cfg.linkedChest().onParentBreak());
-        assertEquals("<light_purple>Linked", cfg.linkedChest().boundItemName());
+        assertEquals("<light_purple>Linked", cfg.linkedChest().boundItem().name());
         ChestProfile linkedProfile = cfg.profile("linked_chest");
         assertNotNull(linkedProfile);
         assertEquals(ChestType.LINKED_CHEST, linkedProfile.chestType());
@@ -1267,7 +1269,7 @@ class AetherChestsUnitTest {
         String patchedCfg = Files.readString(dataDir.resolve("config.yml"), StandardCharsets.UTF_8);
         assertTrue(patchedCfg.contains("# User preserved comment"));
         assertTrue(patchedCfg.contains("allow-adjacent-special-chests: true"));
-        assertTrue(patchedCfg.contains("bound-item-lore:"));
+        assertTrue(patchedCfg.contains("bound-item:"));
 
         // Break config.yml syntax while adding a new chest file -> config.yml rolls back, new chest still loads
         Files.writeString(dataDir.resolve("config.yml"), "settings:\n  suction-interval-ticks: [broken\n", StandardCharsets.UTF_8);

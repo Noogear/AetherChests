@@ -17,7 +17,6 @@ import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.TextDisplay;
@@ -55,8 +54,11 @@ public final class ChestProfileParser {
     private static final Set<String> INTERACTION_KEYS = Set.of("auto-collect", "has-signal", "allow-input", "allow-output");
     private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram", "gui");
     private static final Set<String> STORAGE_GUI_KEYS = Set.of("empty-display-item", "filled-display-item");
-    private static final Set<String> EMPTY_GUI_ITEM_KEYS = Set.of("material", "name", "lore", "glow", "hide-tooltip", "item-model", "custom-model-data");
-    private static final Set<String> FILLED_GUI_ITEM_KEYS = Set.of("name", "lore", "glow");
+    private static final Set<String> EMPTY_GUI_ITEM_KEYS = Set.of(
+            "material", "name", "lore", "glow", "hide-tooltip",
+            "item-model", "custom-model-data", "head", "color", "item-flags"
+    );
+    private static final Set<String> FILLED_GUI_ITEM_KEYS = Set.of("name", "lore");
     private static final Set<String> PARTICLE_GROUP_KEYS = Set.of("override-parent", "idle", "open");
     private static final Set<String> HOLOGRAM_KEYS = Set.of(
             "enabled", "override-parent", "refresh-interval-ticks", "offset",
@@ -644,7 +646,10 @@ public final class ChestProfileParser {
             boolean eHide = empty.getBoolean("hide-tooltip", false);
             String eModel = empty.getString("item-model", null);
             Integer eCmd = empty.has("custom-model-data") ? empty.getInt("custom-model-data", 0) : null;
-            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(mat, eName, eLore, eGlow, eHide, eModel, eCmd);
+            String eHead = empty.getString("head", null);
+            String eColor = empty.getString("color", null);
+            List<String> eFlags = empty.getStringList("item-flags");
+            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(mat, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags);
         }
 
         StorageUnitGuiSpec.FilledDisplaySpec filledSpec = StorageUnitGuiSpec.DEFAULT_FILLED;
@@ -653,8 +658,7 @@ public final class ChestProfileParser {
             filled.warnUnknownKeys(FILLED_GUI_ITEM_KEYS);
             String fName = filled.getString("name", StorageUnitGuiSpec.DEFAULT_FILLED.name());
             List<String> fLore = filled.has("lore") ? filled.getStringList("lore") : StorageUnitGuiSpec.DEFAULT_FILLED.lore();
-            boolean fGlow = filled.getBoolean("glow", false);
-            filledSpec = new StorageUnitGuiSpec.FilledDisplaySpec(fName, fLore, fGlow);
+            filledSpec = new StorageUnitGuiSpec.FilledDisplaySpec(fName, fLore);
         }
 
         return new StorageUnitGuiSpec(emptySpec, filledSpec);

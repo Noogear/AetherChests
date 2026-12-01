@@ -5,15 +5,8 @@ import com.aether.config.common.DatabaseConfigSection;
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
-import com.aether.config.annotation.NonBlank;
-import com.aether.config.annotation.PostLoad;
 import com.aether.config.annotation.Range;
 import com.aether.config.annotation.Version;
-import com.aether.config.diagnostic.ConfigDiagnostics;
-import com.aether.config.diagnostic.DiagnosticCategory;
-import com.aether.config.node.SourceSpan;
-import org.bukkit.Bukkit;
-import org.bukkit.Material;
 
 import java.util.List;
 
@@ -62,7 +55,7 @@ public record MainConfig(
             hologram = HologramSettings.DEFAULT;
         }
         if (linkedChest == null) {
-            linkedChest = new LinkedChestSettings();
+            linkedChest = LinkedChestSettings.DEFAULT;
         }
     }
 
@@ -207,70 +200,63 @@ public record MainConfig(
     }
 
 
-    public static final class LinkedChestSettings {
-        private static final String DEFAULT_BOUND_NAME =
-                "<gradient:#a855f7:#ec4899><bold>链接箱</bold></gradient> <dark_gray>(<green>已绑定</green>)";
-        private static final List<String> DEFAULT_BOUND_LORE = List.of(
-                "<gray>父箱类型: <white>{parent_name}",
-                "<gray>父箱主人: <aqua>{owner}",
-                "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})",
-                "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
+    public record BoundItemTemplate(
+            @Default("<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)")
+            String name,
+            List<String> lore,
+            @Default("true")
+            boolean glow
+    ) {
+        public static final BoundItemTemplate DEFAULT = new BoundItemTemplate(
+                "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)",
+                List.of(
+                        "<gray>父箱类型: <white>{parent_name}",
+                        "<gray>父箱主人: <aqua>{owner}",
+                        "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})",
+                        "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
+                ),
+                true
         );
 
-        @Comment("父箱子被破坏时子链接箱的处理方式: INVALIDATE / DESTROY")
-        @Default("INVALIDATE")
-        private LinkedChestBreakAction onParentBreak = LinkedChestBreakAction.INVALIDATE;
+        public BoundItemTemplate {
+            if (name == null) {
+                name = DEFAULT.name();
+            }
+            lore = lore != null ? List.copyOf(lore) : List.of();
+        }
+    }
 
-        @Comment("是否仅允许父箱主人左键绑定/克隆链接箱")
-        @Default("true")
-        private boolean ownerOnlyBind = true;
+    public record LinkedChestSettings(
+            @Comment("父箱子被破坏时子链接箱的处理方式: INVALIDATE / DESTROY")
+            @Default("INVALIDATE")
+            LinkedChestBreakAction onParentBreak,
 
-        @Comment("左键绑定/克隆时是否同时校验父箱所在领地/空岛的容器访问权限")
-        @Default("true")
-        private boolean requireParentContainerPermission = true;
+            @Comment("是否仅允许父箱主人左键绑定/克隆链接箱")
+            @Default("true")
+            boolean ownerOnlyBind,
 
-        @Comment("是否仅允许父箱主人放置已绑定的链接箱")
-        @Default("true")
-        private boolean ownerOnlyPlace = true;
+            @Comment("左键绑定/克隆时是否同时校验父箱所在领地/空岛的容器访问权限")
+            @Default("true")
+            boolean requireParentContainerPermission,
 
-        @Default(DEFAULT_BOUND_NAME)
-        private String boundItemName = DEFAULT_BOUND_NAME;
+            @Comment("是否仅允许父箱主人放置已绑定的链接箱")
+            @Default("true")
+            boolean ownerOnlyPlace,
 
-        private List<String> boundItemLore = DEFAULT_BOUND_LORE;
+            @Comment("左键绑定父箱后，手中已绑定链接箱物品的名称、Lore 与发光配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）")
+            BoundItemTemplate boundItem
+    ) {
+        public static final LinkedChestSettings DEFAULT = new LinkedChestSettings(
+                LinkedChestBreakAction.INVALIDATE, true, true, true, BoundItemTemplate.DEFAULT
+        );
 
-        @PostLoad
-        void freeze() {
+        public LinkedChestSettings {
             if (onParentBreak == null) {
                 onParentBreak = LinkedChestBreakAction.INVALIDATE;
             }
-            if (boundItemName == null) {
-                boundItemName = DEFAULT_BOUND_NAME;
+            if (boundItem == null) {
+                boundItem = BoundItemTemplate.DEFAULT;
             }
-            boundItemLore = boundItemLore == null ? List.of() : List.copyOf(boundItemLore);
-        }
-
-        public LinkedChestBreakAction onParentBreak() {
-            return onParentBreak;
-        }
-
-        public boolean ownerOnlyBind() {
-            return ownerOnlyBind;
-        }
-
-        public boolean requireParentContainerPermission() {
-            return requireParentContainerPermission;
-        }
-
-        public boolean ownerOnlyPlace() {
-            return ownerOnlyPlace;
-        }
-
-        public String boundItemName() {
-            return boundItemName;
-        }
-
-        public List<String> boundItemLore() {
-            return boundItemLore;
         }
     }
 }

@@ -1,13 +1,11 @@
 package com.aether.chests.chest;
 
-import com.aether.config.paper.MessageBundle;
 
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.config.MainConfig;
-import com.aether.chests.platform.ChunkTickerHandle;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.DatabaseService;
 import com.aether.chests.storage.LinkState;
@@ -28,9 +26,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
-import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
@@ -38,7 +34,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -230,15 +225,19 @@ public final class ChestManager {
                 .resolver(Placeholder.unparsed("z", String.valueOf(parentPos.z())))
                 .build();
 
-        Component boundName = plugin.getMessageService().deserialize(cfg.boundItemName(), resolver);
-        List<Component> boundLore = cfg.boundItemLore().isEmpty()
+        var tpl = cfg.boundItem();
+        Component boundName = plugin.getMessageService().deserialize(tpl.name(), resolver);
+        List<Component> boundLore = tpl.lore().isEmpty()
                 ? Collections.emptyList()
-                : plugin.getMessageService().deserializeLines(cfg.boundItemLore(), resolver);
+                : plugin.getMessageService().deserializeLines(tpl.lore(), resolver);
 
         base.editMeta(meta -> {
             meta.displayName(boundName);
             if (!boundLore.isEmpty()) {
                 meta.lore(boundLore);
+            }
+            if (tpl.glow()) {
+                meta.setEnchantmentGlintOverride(true);
             }
         });
         base.editPersistentDataContainer(pdc -> {

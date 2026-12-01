@@ -77,10 +77,12 @@ linked-chest:
   require-parent-container-permission: true
   # 是否仅允许父箱主人放置已绑定的链接箱（与目标地点领地/空岛建造权限同时生效）
   owner-only-place: true
-  # 左键绑定父箱后，手中已绑定链接箱物品的展示名称与 Lore（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
-  bound-item-name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)"
-  bound-item-lore:
-    - "<gray>父箱类型: <white>{parent_name}"
-    - "<gray>父箱主人: <aqua>{owner}"
-    - "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})"
-    - "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
+  # 左键绑定父箱后，手中已绑定链接箱物品的展示配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
+  bound-item:
+    name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)"
+    lore:
+      - "<gray>父箱类型: <white>{parent_name}"
+      - "<gray>父箱主人: <aqua>{owner}"
+      - "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})"
+      - "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
+    glow: true
