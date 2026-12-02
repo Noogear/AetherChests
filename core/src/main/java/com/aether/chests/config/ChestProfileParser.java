@@ -25,6 +25,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -178,6 +179,9 @@ public final class ChestProfileParser {
                 head,
                 color,
                 itemFlags,
+                null,
+                Map.of(),
+                null,
                 null
         );
         ItemStack template = itemFactory.build(parsedItem.vanillaMaterial(), itemSpec);

@@ -14,6 +14,7 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import java.math.BigInteger;
+import java.util.Map;
 
 /**
  * Hopper GUI rendering and title formatting helper extracted from {@link StorageUnitChest}.
@@ -40,7 +41,8 @@ final class StorageUnitGuiRenderer {
             GuiItemSpec itemSpec = new GuiItemSpec(
                     empty.material().name(), 1, empty.name(), empty.lore(),
                     empty.glow(), empty.hideTooltip(), empty.itemModel(), empty.customModelData(),
-                    empty.head(), empty.color(), empty.itemFlags(), null
+                    empty.head(), empty.color(), empty.itemFlags(), null,
+                    Map.of(), null, null
             );
             displayStack = GuiItems.fromSpec(
                     itemSpec,
