@@ -11,6 +11,7 @@ import com.aether.chests.chest.RegularAetherChest;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.platform.SlotItemSnapshot;
 import com.aether.chests.util.ItemUtil;
+import com.aether.hook.economy.VaultEconomyBridge;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
@@ -27,14 +28,35 @@ import java.util.Optional;
 public final class AutoSellService {
 
     private final AetherChestsPlugin plugin;
+    private final VaultEconomyBridge vaultEconomy = new VaultEconomyBridge();
+    private final AutoCloseable vaultBinding;
 
     private volatile PriceProvider priceProvider;
     private volatile EconomyDepositProvider depositProvider;
 
     public AutoSellService(AetherChestsPlugin plugin) {
         this.plugin = plugin;
+        this.vaultBinding = vaultEconomy.bindDynamic(plugin, plugin.getSLF4JLogger());
         this.priceProvider = createDefaultPriceProvider();
-        this.depositProvider = (owner, method, amount) -> false;
+        this.depositProvider = (owner, method, amount) -> {
+            if (amount == null || amount.signum() <= 0 || !vaultEconomy.isAvailable()) {
+                return false;
+            }
+            if (method != null && !method.isBlank()
+                    && !"DEFAULT".equalsIgnoreCase(method)
+                    && !"VAULT".equalsIgnoreCase(method)) {
+                return false;
+            }
+            return vaultEconomy.deposit(owner, amount.doubleValue());
+        };
+    }
+
+    public void close() {
+        try {
+            vaultBinding.close();
+        } catch (Exception ignored) {
+        }
+        vaultEconomy.reset();
     }
 
     public PriceProvider getPriceProvider() {
@@ -125,7 +147,7 @@ public final class AutoSellService {
                     String command = sellCommand
                             .replace("{player-name}", playerName)
                             .replace("{price}", priceStr);
-                    Bukkit.getGlobalRegionScheduler().execute(plugin, () ->
+                    plugin.getScheduler().runGlobal(() ->
                             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
                     deposited = true;
                 }

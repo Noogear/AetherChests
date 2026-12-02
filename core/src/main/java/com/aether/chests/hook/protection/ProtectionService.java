@@ -1,22 +1,17 @@
 package com.aether.chests.hook.protection;
 
 import com.aether.chests.AetherChestsPlugin;
+import com.aether.protection.CraftEngineAntiGriefProvider;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
-import org.bukkit.event.Event;
-import org.bukkit.event.EventPriority;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.RegisteredListener;
 import org.jetbrains.annotations.Nullable;
 
-
 /**
- * Region-safe unified protection adapter combining CraftEngine's AntiGriefLib fast path
- * with AetherLib's {@link com.aether.protection.ProtectionService} Pre-Monitor probe engine.
+ * Region-safe unified protection adapter combining AetherLib's {@link CraftEngineAntiGriefProvider}
+ * with {@link com.aether.protection.ProtectionService} Pre-Monitor probe engine.
  */
 public final class ProtectionService {
 
@@ -24,12 +19,16 @@ public final class ProtectionService {
 
     private final @Nullable AetherChestsPlugin plugin;
     private final @Nullable com.aether.protection.ProtectionService delegate;
+    private final CraftEngineAntiGriefProvider craftEngineAntiGrief = new CraftEngineAntiGriefProvider();
 
     public ProtectionService(@Nullable AetherChestsPlugin plugin) {
         this.plugin = plugin;
-        this.delegate = plugin != null
-                ? new com.aether.protection.ProtectionService(plugin, plugin.getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION)
-                : null;
+        if (plugin != null) {
+            this.delegate = new com.aether.protection.ProtectionService(plugin, plugin.getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION);
+            this.delegate.excludePlugin("CraftEngine");
+        } else {
+            this.delegate = null;
+        }
     }
 
     public boolean canOpenContainer(@Nullable Player player, @Nullable Block block, @Nullable BlockFace face) {
@@ -55,10 +54,10 @@ public final class ProtectionService {
         if (!isLocallyProbeable(loc)) {
             return false;
         }
-        if (!plugin.getCarrierBridge().testAntiGriefOpenContainer(player, loc)) {
+        if (!craftEngineAntiGrief.testOpenContainer(player, loc)) {
             return false;
         }
-        if (!probeFallbackWithAntiGrief && plugin.getCarrierBridge().hasAntiGriefProviders()) {
+        if (!probeFallbackWithAntiGrief && craftEngineAntiGrief.hasProviders()) {
             return true;
         }
         return delegate.canOpenContainer(player, block, face != null ? face : BlockFace.UP);
@@ -74,7 +73,7 @@ public final class ProtectionService {
         if (player.hasPermission(BYPASS_PROTECTION_PERMISSION)) {
             return true;
         }
-        return isLocallyProbeable(loc) && plugin.getCarrierBridge().testAntiGriefPlace(player, loc);
+        return isLocallyProbeable(loc) && craftEngineAntiGrief.testPlace(player, loc);
     }
 
     public boolean canBreakBlock(@Nullable Player player, @Nullable Block block) {
@@ -91,10 +90,10 @@ public final class ProtectionService {
         if (!isLocallyProbeable(loc)) {
             return false;
         }
-        if (!plugin.getCarrierBridge().testAntiGriefBreak(player, loc)) {
+        if (!craftEngineAntiGrief.testBreak(player, loc)) {
             return false;
         }
-        if (plugin.getCarrierBridge().hasAntiGriefProviders()) {
+        if (craftEngineAntiGrief.hasProviders()) {
             return true;
         }
         return delegate.canBreak(player, block);
@@ -102,29 +101,5 @@ public final class ProtectionService {
 
     private static boolean isLocallyProbeable(Location loc) {
         return loc.getWorld() != null && loc.isChunkLoaded() && Bukkit.isOwnedByCurrentRegion(loc);
-    }
-
-    public static void dispatchPreMonitorListeners(
-            @Nullable Plugin ownerPlugin,
-            RegisteredListener[] listeners,
-            Event event
-    ) {
-        Cancellable cancellable = event instanceof Cancellable c ? c : null;
-        for (RegisteredListener registered : listeners) {
-            Plugin lp = registered.getPlugin();
-            if (lp == null || !lp.isEnabled() || lp == ownerPlugin
-                    || "CraftEngine".equalsIgnoreCase(lp.getName())
-                    || registered.getPriority() == EventPriority.MONITOR
-                    || (cancellable != null && cancellable.isCancelled() && registered.isIgnoringCancelled())) {
-                continue;
-            }
-            try {
-                registered.callEvent(event);
-            } catch (Throwable ex) {
-                if (ownerPlugin != null) {
-                    ownerPlugin.getSLF4JLogger().warn("Protection probe error in {} for {}", lp.getName(), event.getEventName(), ex);
-                }
-            }
-        }
     }
 }

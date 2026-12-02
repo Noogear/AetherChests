@@ -336,7 +336,7 @@ public final class BlockListener implements Listener {
 
         if (player.getGameMode() != GameMode.CREATIVE) {
             if (handItem.getAmount() <= 1) {
-                player.getInventory().setItem(hand, new ItemStack(Material.AIR));
+                player.getInventory().setItem(hand, ItemStack.empty());
             } else {
                 handItem.setAmount(handItem.getAmount() - 1);
             }

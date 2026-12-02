@@ -692,21 +692,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             return;
         }
         if (backing instanceof RegularAetherChest) {
-            if (event.getSlotType() != InventoryType.SlotType.OUTSIDE || backing.getPagesAmount() <= 1) {
-                return;
-            }
-            if (!(event.getWhoClicked() instanceof Player player)) {
-                return;
-            }
-            int current = getPageIndex(event.getView().getTopInventory());
-            if (current < 0) {
-                return;
-            }
-            if (event.getClick() == ClickType.LEFT && current > 0) {
-                openPage(player, current - 1);
-            } else if (event.getClick() == ClickType.RIGHT && current + 1 < backing.getPagesAmount()) {
-                openPage(player, current + 1);
-            }
+            handleOutsideClickPaging(event, backing.getPagesAmount());
         }
     }
 

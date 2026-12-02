@@ -47,7 +47,7 @@ public final class SellNotifierService {
     private void deliverSummary(Player player, BatchedNotifierService.Summary summary) {
         boolean detailed = plugin.getPluginConfig().settings().detailedSellNotifier();
         boolean compact = plugin.getPluginConfig().settings().compactNumberFormat();
-        player.getScheduler().run(plugin, t -> {
+        plugin.getScheduler().runHereOrForEntity(player, () -> {
             if (!player.isOnline()) {
                 return;
             }

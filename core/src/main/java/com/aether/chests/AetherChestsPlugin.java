@@ -6,12 +6,17 @@ import com.aether.chests.api.hook.StackerProvider;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.sell.EconomyDepositProvider;
 import com.aether.chests.api.sell.PriceProvider;
+import com.aether.command.AetherCommandRegistrar;
+import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
+import com.aether.config.paper.MessageBundle;
 import com.aether.config.paper.PaperDiagnostics;
+import com.aether.hook.DeferredPluginHook;
+import com.aether.hook.stacker.RoseStackerBridge;
+import com.aether.runtime.scheduler.AetherScheduler;
 import com.aether.chests.chest.ChestManager;
 import com.aether.chests.command.AetherCommands;
 import com.aether.chests.config.MainConfig;
-import com.aether.config.paper.MessageBundle;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
 import com.aether.chests.hook.protection.ProtectionService;
@@ -27,15 +32,16 @@ import com.aether.chests.service.ParticleService;
 import com.aether.chests.service.SellNotifierService;
 import com.aether.chests.service.SuctionService;
 import com.aether.chests.storage.DatabaseService;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -44,7 +50,24 @@ import java.util.Objects;
 public final class AetherChestsPlugin extends JavaPlugin implements AetherChestsAPI.Provider {
 
     private static final StackerProvider DEFAULT_STACKER = new StackerProvider() {};
+    private static final StackerProvider ROSE_STACKER_PROVIDER = new StackerProvider() {
+        @Override
+        public int getItemAmount(Item item) {
+            return RoseStackerBridge.getItemAmount(item);
+        }
 
+        @Override
+        public void setItemAmount(Item item, int amount) {
+            RoseStackerBridge.setItemAmount(item, amount);
+        }
+
+        @Override
+        public void removeItem(Item item) {
+            RoseStackerBridge.removeItem(item);
+        }
+    };
+
+    private AetherScheduler scheduler;
     private MessageBundle messageService;
     private PluginConfig pluginConfig;
     private DatabaseService databaseService;
@@ -84,10 +107,12 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public void onEnable() {
+        this.scheduler = new AetherScheduler(this);
         ConfigManager configManager = PluginConfig.createConfigManager();
         this.messageService = MessageBundle.loadDefault(configManager, getDataFolder().toPath(), PaperDiagnostics.resourceProvider(this), null);
         PaperDiagnostics.flush(messageService.diagnostics(), getComponentLogger());
         this.pluginConfig = new PluginConfig(configManager, this, messageService);
+        this.messageService.setDefaultLocale(Locale.forLanguageTag(AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')));
         this.databaseService = new DatabaseService(this, pluginConfig);
         this.nmsBridge = NmsPlatformLoader.load(this);
         this.particleService = new ParticleService();
@@ -136,16 +161,27 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         pm.registerEvents(new InventoryListener(this), this);
         pm.registerEvents(new LinkedChestListener(this), this);
 
-        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
-                new AetherCommands(this).register(event.registrar()));
+        AetherCommandRegistrar commandRegistrar = new AetherCommandRegistrar();
+        new AetherCommands(this).register(commandRegistrar);
+        commandRegistrar.attachToLifecycle(this);
 
         carrierBridge.onAetherChestsEnable();
         chestManager.loadInitialData();
         chestManager.startAutoSaveTask();
         sellNotifierService.start();
         hologramService.start();
+        DeferredPluginHook.whenEnabled(this, "RoseStacker", () -> {
+            if (initialized && !externalStackerOverride && stackerProvider == DEFAULT_STACKER) {
+                refreshConfiguredStackerProvider();
+            }
+        });
+        DeferredPluginHook.whenEnabled(this, "packetevents", () -> {
+            if (initialized && !hologramService.isBridgeAvailable()) {
+                hologramService.reload();
+            }
+        });
         initialized = true;
-        boolean roseStackerHooked = stackerProvider.getClass().getSimpleName().equals("RoseStackerHook");
+        boolean roseStackerHooked = stackerProvider == ROSE_STACKER_PROVIDER;
         getLogger().info("AetherChests enabled successfully (Paper/Folia 1.21.4+"
                 + (carrierBridge.isAvailable() ? ", CraftEngine hooked" : "")
                 + (roseStackerHooked ? ", RoseStacker hooked" : "")
@@ -161,17 +197,10 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             this.stackerProvider = DEFAULT_STACKER;
             return;
         }
-        boolean roseEnabled = Bukkit.getPluginManager().isPluginEnabled("RoseStacker");
-        if (roseEnabled) {
-            try {
-                Class.forName("dev.rosewood.rosestacker.api.RoseStackerAPI");
-                Class<?> hookClass = Class.forName("com.aether.chests.hook.stacker.RoseStackerHook");
-                this.stackerProvider = (StackerProvider) hookClass.getConstructor().newInstance();
-                getLogger().info("Hooked RoseStacker for stacked item suction and drops.");
-                return;
-            } catch (Throwable ex) {
-                getLogger().warning("Failed to initialize RoseStacker hook: " + ex.getMessage());
-            }
+        if (RoseStackerBridge.isAvailable()) {
+            this.stackerProvider = ROSE_STACKER_PROVIDER;
+            getLogger().info("Hooked RoseStacker for stacked item suction and drops.");
+            return;
         } else if (type == MainConfig.StackerProviderType.ROSESTACKER) {
             getLogger().warning("stacker-provider=ROSESTACKER is configured, but RoseStacker is not enabled; falling back to DEFAULT.");
         }
@@ -184,11 +213,18 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             return;
         }
         AetherChestsAPI.unregisterProvider();
+        DeferredPluginHook.detachAll(this);
         sellNotifierService.stop();
+        autoSellService.close();
         hologramService.shutdown();
         carrierBridge.onAetherChestsDisable();
         chestManager.shutdownFlushBlocking();
+        scheduler.close();
         getLogger().info("AetherChests disabled cleanly.");
+    }
+
+    public AetherScheduler getScheduler() {
+        return scheduler;
     }
 
     public ChestCarrierBridge getCarrierBridge() {

@@ -154,7 +154,7 @@ public final class ChestManager {
         if (interval <= 0) {
             return;
         }
-        this.autoSaveTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> flushDirtyAsync(), interval, interval);
+        this.autoSaveTask = plugin.getScheduler().runGlobalTimer(task -> flushDirtyAsync(), interval, interval);
     }
 
     public void stopAutoSaveTask() {
@@ -515,11 +515,7 @@ public final class ChestManager {
             chest.startTickTaskIfNeeded();
             plugin.getHologramService().onChestActivated(chest);
         };
-        if (Bukkit.isOwnedByCurrentRegion(location)) {
-            activateTask.run();
-        } else {
-            Bukkit.getRegionScheduler().execute(plugin, location, activateTask);
-        }
+        plugin.getScheduler().runHereOrAtLocation(location, activateTask);
     }
 
     public AbstractAetherChest ensureCraftEngineChest(
@@ -730,12 +726,7 @@ public final class ChestManager {
                 }
                 Location childLoc = childPos.toLocation();
                 if (childLoc != null) {
-                    Runnable childTask = () -> applyParentBrokenOnLoadedChild(linked, action);
-                    if (Bukkit.isOwnedByCurrentRegion(childLoc)) {
-                        childTask.run();
-                    } else {
-                        Bukkit.getRegionScheduler().execute(plugin, childLoc, childTask);
-                    }
+                    plugin.getScheduler().runHereOrAtLocation(childLoc, () -> applyParentBrokenOnLoadedChild(linked, action));
                 }
                 continue;
             }
@@ -872,11 +863,7 @@ public final class ChestManager {
             }
         };
 
-        if (Bukkit.isOwnedByCurrentRegion(anchor)) {
-            task.run();
-        } else {
-            Bukkit.getRegionScheduler().execute(plugin, anchor, task);
-        }
+        plugin.getScheduler().runHereOrAtLocation(anchor, task);
     }
 
     public void handleChunkUnload(Chunk chunk) {

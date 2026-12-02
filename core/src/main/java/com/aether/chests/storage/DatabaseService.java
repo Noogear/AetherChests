@@ -7,10 +7,12 @@ import com.aether.config.core.AetherDataLayout;
 import com.aether.database.AetherDatabase;
 import com.aether.database.DatabaseConfig;
 import com.aether.database.DatabaseType;
+import com.aether.database.SchemaMigration;
+import com.aether.database.SchemaMigrator;
+import com.aether.database.SqlDialect;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.config.MainConfig;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.util.BlockPosKey;
 import org.bukkit.Bukkit;
@@ -18,14 +20,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.math.BigInteger;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -53,27 +53,25 @@ public final class DatabaseService {
 
     public void initialize() throws SQLException {
         DatabaseConfigSection db = config.database();
-        this.databaseType = mapDatabaseType(db.normalizedType());
+        String sqliteFile = (db.file() != null && !db.file().isBlank())
+                ? db.file()
+                : AetherDataLayout.DEFAULT_SQLITE_FILE;
 
-        String extraParams = databaseType == DatabaseType.SQLITE
-                ? null
-                : "useSSL=" + db.useSsl()
-                + "&allowPublicKeyRetrieval=" + db.allowPublicKeyRetrieval()
-                + "&rewriteBatchedStatements=true";
-
-        DatabaseConfig libConfig = new DatabaseConfig(
-                databaseType,
-                AetherDataLayout.DEFAULT_SQLITE_FILE,
+        DatabaseConfig libConfig = DatabaseConfig.from(
+                db.normalizedType(),
+                sqliteFile,
                 db.host(),
                 db.port(),
                 db.database(),
                 db.username(),
                 db.password(),
                 db.tablePrefix(),
+                db.useSsl(),
+                db.allowPublicKeyRetrieval(),
                 db.maxPoolSize(),
-                10_000L,
-                extraParams
+                "ac_"
         );
+        this.databaseType = libConfig.type();
         this.database = new AetherDatabase(plugin.getDataFolder().toPath(), libConfig, "AetherChestsPool");
         this.tableName = database.table("chests");
         this.dbExecutor = databaseType == DatabaseType.SQLITE
@@ -81,88 +79,105 @@ public final class DatabaseService {
                 : new BackgroundIoExecutor("AetherChests-SQL", 2);
 
         this.database.initialize();
-        createSchema();
+        migrateSchema();
     }
 
-    private void createSchema() throws SQLException {
-        String createSql = databaseType == DatabaseType.SQLITE
-                ? """
-                CREATE TABLE IF NOT EXISTS %s (
-                    location TEXT PRIMARY KEY,
-                    world TEXT NOT NULL,
-                    chunk_x INTEGER NOT NULL,
-                    chunk_z INTEGER NOT NULL,
-                    placer TEXT NOT NULL,
-                    placer_name TEXT,
-                    profile_id TEXT NOT NULL,
-                    chest_type TEXT NOT NULL,
-                    pages_data BLOB,
-                    storage_item BLOB,
-                    storage_amount TEXT,
-                    storage_max_amount TEXT,
-                    linked_parent TEXT,
-                    linked_state INTEGER NOT NULL DEFAULT 0,
-                    updated_at INTEGER NOT NULL
-                );
-                """.formatted(tableName)
-                : """
-                CREATE TABLE IF NOT EXISTS %s (
-                    location VARCHAR(191) PRIMARY KEY,
-                    world VARCHAR(64) NOT NULL,
-                    chunk_x INT NOT NULL,
-                    chunk_z INT NOT NULL,
-                    placer VARCHAR(36) NOT NULL,
-                    placer_name VARCHAR(32),
-                    profile_id VARCHAR(64) NOT NULL,
-                    chest_type VARCHAR(32) NOT NULL,
-                    pages_data LONGBLOB,
-                    storage_item LONGBLOB,
-                    storage_amount VARCHAR(128),
-                    storage_max_amount VARCHAR(128),
-                    linked_parent VARCHAR(191),
-                    linked_state TINYINT NOT NULL DEFAULT 0,
-                    updated_at BIGINT NOT NULL,
-                    INDEX idx_chunk (world, chunk_x, chunk_z)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-                """.formatted(tableName);
+    private void migrateSchema() throws SQLException {
+        SchemaMigrator.migrate(database, List.of(
+                new SchemaMigration() {
+                    @Override
+                    public int version() {
+                        return 1;
+                    }
 
-        database.execute(conn -> {
-            try (Statement st = conn.createStatement()) {
-                st.execute(createSql);
-                if (databaseType == DatabaseType.SQLITE) {
-                    st.execute("CREATE INDEX IF NOT EXISTS idx_" + tableName + "_chunk ON " + tableName + " (world, chunk_x, chunk_z);");
+                    @Override
+                    public void apply(Connection conn, SqlDialect dialect, String prefix) throws SQLException {
+                        String blob = dialect.longBlobType();
+                        String createSql = switch (dialect) {
+                            case SQLITE -> """
+                                CREATE TABLE IF NOT EXISTS %s (
+                                    location TEXT PRIMARY KEY,
+                                    world TEXT NOT NULL,
+                                    chunk_x INTEGER NOT NULL,
+                                    chunk_z INTEGER NOT NULL,
+                                    placer TEXT NOT NULL,
+                                    placer_name TEXT,
+                                    profile_id TEXT NOT NULL,
+                                    chest_type TEXT NOT NULL,
+                                    pages_data %s,
+                                    storage_item %s,
+                                    storage_amount TEXT,
+                                    storage_max_amount TEXT,
+                                    linked_parent TEXT,
+                                    linked_state INTEGER NOT NULL DEFAULT 0,
+                                    updated_at BIGINT NOT NULL
+                                )
+                                """.formatted(tableName, blob, blob);
+                            case POSTGRESQL -> """
+                                CREATE TABLE IF NOT EXISTS %s (
+                                    location VARCHAR(191) PRIMARY KEY,
+                                    world VARCHAR(64) NOT NULL,
+                                    chunk_x INTEGER NOT NULL,
+                                    chunk_z INTEGER NOT NULL,
+                                    placer VARCHAR(36) NOT NULL,
+                                    placer_name VARCHAR(32),
+                                    profile_id VARCHAR(64) NOT NULL,
+                                    chest_type VARCHAR(32) NOT NULL,
+                                    pages_data %s,
+                                    storage_item %s,
+                                    storage_amount VARCHAR(128),
+                                    storage_max_amount VARCHAR(128),
+                                    linked_parent VARCHAR(191),
+                                    linked_state SMALLINT NOT NULL DEFAULT 0,
+                                    updated_at BIGINT NOT NULL
+                                )
+                                """.formatted(tableName, blob, blob);
+                            case MYSQL, MARIADB -> """
+                                CREATE TABLE IF NOT EXISTS %s (
+                                    location VARCHAR(191) PRIMARY KEY,
+                                    world VARCHAR(64) NOT NULL,
+                                    chunk_x INT NOT NULL,
+                                    chunk_z INT NOT NULL,
+                                    placer VARCHAR(36) NOT NULL,
+                                    placer_name VARCHAR(32),
+                                    profile_id VARCHAR(64) NOT NULL,
+                                    chest_type VARCHAR(32) NOT NULL,
+                                    pages_data %s,
+                                    storage_item %s,
+                                    storage_amount VARCHAR(128),
+                                    storage_max_amount VARCHAR(128),
+                                    linked_parent VARCHAR(191),
+                                    linked_state TINYINT NOT NULL DEFAULT 0,
+                                    updated_at BIGINT NOT NULL,
+                                    INDEX idx_chunk (world, chunk_x, chunk_z)
+                                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                                """.formatted(tableName, blob, blob);
+                        };
+                        try (Statement st = conn.createStatement()) {
+                            st.execute(createSql);
+                            if (dialect == SqlDialect.SQLITE || dialect == SqlDialect.POSTGRESQL) {
+                                st.execute("CREATE INDEX IF NOT EXISTS idx_" + tableName + "_chunk ON " + tableName + " (world, chunk_x, chunk_z)");
+                            }
+                            if (!SchemaMigrator.columnExists(conn, tableName, "placer_name")) {
+                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN placer_name "
+                                        + (dialect == SqlDialect.SQLITE ? "TEXT" : "VARCHAR(32)"));
+                            }
+                            if (!SchemaMigrator.columnExists(conn, tableName, "linked_parent")) {
+                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_parent "
+                                        + (dialect == SqlDialect.SQLITE ? "TEXT" : "VARCHAR(191)"));
+                            }
+                            if (!SchemaMigrator.columnExists(conn, tableName, "linked_state")) {
+                                String stateCol = switch (dialect) {
+                                    case SQLITE -> "INTEGER NOT NULL DEFAULT 0";
+                                    case POSTGRESQL -> "SMALLINT NOT NULL DEFAULT 0";
+                                    case MYSQL, MARIADB -> "TINYINT NOT NULL DEFAULT 0";
+                                };
+                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_state " + stateCol);
+                            }
+                        }
+                    }
                 }
-                ensureAdditionalColumns(conn, st);
-            }
-        });
-    }
-
-    private void ensureAdditionalColumns(Connection conn, Statement st) throws SQLException {
-        DatabaseMetaData meta = conn.getMetaData();
-        String catalog = conn.getCatalog();
-        if (!hasColumn(meta, catalog, "placer_name")) {
-            st.execute("ALTER TABLE " + tableName + " ADD COLUMN placer_name "
-                    + (databaseType == DatabaseType.SQLITE ? "TEXT" : "VARCHAR(32)") + ";");
-        }
-        if (!hasColumn(meta, catalog, "linked_parent")) {
-            st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_parent "
-                    + (databaseType == DatabaseType.SQLITE ? "TEXT" : "VARCHAR(191)") + ";");
-        }
-        if (!hasColumn(meta, catalog, "linked_state")) {
-            st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_state "
-                    + (databaseType == DatabaseType.SQLITE ? "INTEGER NOT NULL DEFAULT 0" : "TINYINT NOT NULL DEFAULT 0") + ";");
-        }
-    }
-
-    private boolean hasColumn(DatabaseMetaData meta, String catalog, String columnName) throws SQLException {
-        try (ResultSet rs = meta.getColumns(catalog, null, tableName, columnName)) {
-            if (rs.next()) {
-                return true;
-            }
-        }
-        try (ResultSet rs = meta.getColumns(catalog, null, tableName.toUpperCase(Locale.ROOT), columnName.toUpperCase(Locale.ROOT))) {
-            return rs.next();
-        }
+        ));
     }
 
     public Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loadAllUnloaded() throws SQLException {
@@ -232,19 +247,14 @@ public final class DatabaseService {
         if (snapshots.isEmpty()) {
             return;
         }
-        String sql = databaseType == DatabaseType.SQLITE
-                ? "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, placer_name, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                + "ON CONFLICT(location) DO UPDATE SET "
-                + "placer=excluded.placer, placer_name=excluded.placer_name, "
-                + "profile_id=excluded.profile_id, chest_type=excluded.chest_type, pages_data=excluded.pages_data, "
-                + "storage_item=excluded.storage_item, storage_amount=excluded.storage_amount, storage_max_amount=excluded.storage_max_amount, linked_parent=excluded.linked_parent, linked_state=excluded.linked_state, updated_at=excluded.updated_at;"
-                : "INSERT INTO " + tableName + " (location, world, chunk_x, chunk_z, placer, placer_name, profile_id, chest_type, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                + "ON DUPLICATE KEY UPDATE "
-                + "placer=VALUES(placer), placer_name=VALUES(placer_name), "
-                + "profile_id=VALUES(profile_id), chest_type=VALUES(chest_type), pages_data=VALUES(pages_data), "
-                + "storage_item=VALUES(storage_item), storage_amount=VALUES(storage_amount), storage_max_amount=VALUES(storage_max_amount), linked_parent=VALUES(linked_parent), linked_state=VALUES(linked_state), updated_at=VALUES(updated_at);";
+        String sql = database.dialect().upsertSql(
+                tableName,
+                List.of("location", "world", "chunk_x", "chunk_z", "placer", "placer_name", "profile_id", "chest_type",
+                        "pages_data", "storage_item", "storage_amount", "storage_max_amount", "linked_parent", "linked_state", "updated_at"),
+                List.of("location"),
+                List.of("placer", "placer_name", "profile_id", "chest_type", "pages_data",
+                        "storage_item", "storage_amount", "storage_max_amount", "linked_parent", "linked_state", "updated_at")
+        );
 
         long now = System.currentTimeMillis();
         try {
@@ -308,15 +318,6 @@ public final class DatabaseService {
         if (database != null) {
             database.close();
         }
-    }
-
-    private static DatabaseType mapDatabaseType(String type) {
-        return switch (type == null ? "SQLITE" : type.toUpperCase(java.util.Locale.ROOT)) {
-            case "MYSQL" -> DatabaseType.MYSQL;
-            case "MARIADB" -> DatabaseType.MARIADB;
-            case "POSTGRESQL" -> DatabaseType.POSTGRESQL;
-            default -> DatabaseType.SQLITE;
-        };
     }
 
     private static BlockPosKey parseOptionalPos(String raw) {

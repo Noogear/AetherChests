@@ -55,7 +55,6 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
 
     public static final int GUI_SIZE = 5;
     public static final int INTERACT_SLOT = 2;
-    public static final NamespacedKey DESIGN_ITEM_KEY = new NamespacedKey("aetherchests", "design_item");
 
     static final long TITLE_UPDATE_DELAY_TICKS = 5L;
     static final int[] HOPPER_SLOTS = new int[]{-1, -2, 1};
@@ -408,7 +407,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             return;
         }
         int token = tokenCounter.incrementAndGet();
-        Bukkit.getRegionScheduler().runDelayed(plugin, loc, task -> {
+        plugin.getScheduler().runAtLocationLater(loc, () -> {
             if (uiChest.isRemoved() || uiChest.isLinkedInvalidated() || uiChest.isPendingDestroy()
                     || token != tokenCounter.get()) {
                 return;
@@ -422,11 +421,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             for (HumanEntity viewer : viewers) {
                 if (viewer instanceof Player player && player.isOnline()) {
                     Runnable updateTask = () -> plugin.getNmsBridge().updateOpenTitle(player, freshTitle);
-                    if (Bukkit.isOwnedByCurrentRegion(player)) {
-                        updateTask.run();
-                    } else {
-                        player.getScheduler().run(plugin, t -> updateTask.run(), null);
-                    }
+                    plugin.getScheduler().runHereOrForEntity(player, updateTask, null);
                 }
             }
         }, TITLE_UPDATE_DELAY_TICKS);

@@ -1,7 +1,5 @@
 package com.aether.chests.service;
 
-import com.aether.common.metrics.SlidingSalesTracker;
-
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.model.HologramSpec;
@@ -10,14 +8,16 @@ import com.aether.chests.chest.LinkedAetherChest;
 import com.aether.chests.chest.RegularAetherChest;
 import com.aether.chests.chest.StorageUnitChest;
 import com.aether.chests.config.MainConfig;
-import com.aether.chests.hook.hologram.HologramBridge;
-import com.aether.chests.listener.HologramListener;
 import com.aether.chests.util.BlockPosKey;
-import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
+import com.aether.common.metrics.SlidingSalesTracker;
+import com.aether.hologram.ItemHologram;
+import com.aether.hologram.TextHologram;
+import com.aether.runtime.spatial.ChunkKey;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -26,12 +26,16 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -42,60 +46,52 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * High-performance packet-based hologram orchestrator backed by an optional PacketEvents bridge.
- * <p>
- * Runtime optimizations:
- * <ul>
- *     <li>Soft-dependency short-circuit: servers without PacketEvents or with {@code hologram.enabled=false}
- *     incur zero listeners, zero scheduled tasks, and a single boolean check on lifecycle hooks.</li>
- *     <li>Chunk-bucket spatial indexing: only chests with enabled holograms enter {@code hologramsByChunk};
- *     player scanning checks only chunks within the unified {@code view-distance} radius using squared
- *     distance comparisons without {@link Location} allocations.</li>
- *     <li>Movement pruning: stationary players skip spatial distance scans and only sync active deltas.</li>
- *     <li>Shared per-chest evaluation cache: text JSON and converted PacketEvents items are computed at most
- *     once per chest refresh interval, skipped completely for pure static holograms and unchanged states.</li>
- * </ul>
+ * Packet-based chest hologram orchestrator backed by AetherLib's {@code aether-hologram}
+ * ({@code HologramManager}, {@link TextHologram}, {@link ItemHologram}).
  */
 public final class HologramService {
 
-    static final double MOVE_PRUNE_THRESHOLD_SQ = 0.25;
+    private static final double MOVE_PRUNE_THRESHOLD_SQ = 0.25;
 
-    private final AetherChestsPlugin plugin;
-    final HologramBridge bridge;
+    private final @Nullable AetherChestsPlugin plugin;
+    private volatile @Nullable PacketHologramBackend backend;
 
-    private final Map<BlockPosKey, HologramEntry> entriesByPos = new ConcurrentHashMap<>();
-    private final Map<ChunkKey, CopyOnWriteArrayList<HologramEntry>> entriesByChunk = new ConcurrentHashMap<>();
-    private final Map<UUID, HologramPlayerTracker> playerTrackers = new ConcurrentHashMap<>();
-    private final Map<Material, Object> emptyIconCache = new ConcurrentHashMap<>();
+    private final Map<BlockPosKey, ChestHologramEntry> entriesByPos = new ConcurrentHashMap<>();
+    private final Map<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entriesByChunk = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerScanTask> playerTasks = new ConcurrentHashMap<>();
+    private final Map<Material, ItemStack> emptyIconTemplates = new ConcurrentHashMap<>();
     private final Object registryLock = new Object();
     private final AtomicLong topologyVersion = new AtomicLong(0L);
 
-    volatile boolean active = false;
-    volatile MainConfig.HologramSettings hologramConfig = MainConfig.HologramSettings.DEFAULT;
+    private volatile boolean active = false;
+    private volatile MainConfig.HologramSettings hologramConfig = MainConfig.HologramSettings.DEFAULT;
     private boolean listenerRegistered = false;
 
-    public HologramService(AetherChestsPlugin plugin) {
+    public HologramService(@Nullable AetherChestsPlugin plugin) {
         this.plugin = plugin;
-        this.bridge = detectPacketEventsBridge(plugin);
+        this.backend = detectBackend(plugin);
     }
 
-    private static HologramBridge detectPacketEventsBridge(AetherChestsPlugin plugin) {
-        if (Bukkit.getServer() == null || !Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-            return HologramBridge.NOOP;
+    private static @Nullable PacketHologramBackend detectBackend(@Nullable AetherChestsPlugin plugin) {
+        if (plugin == null || Bukkit.getServer() == null || !Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
+            return null;
         }
         try {
-            Class<?> hookClass = Class.forName("com.aether.chests.hook.hologram.AetherHologramBridge");
-            HologramBridge hook = (HologramBridge) hookClass.getConstructor().newInstance();
-            plugin.getLogger().info("Hooked PacketEvents for packet-based chest holograms.");
-            return hook;
+            PacketHologramBackend created = new PacketHologramBackend();
+            if (created.isAvailable()) {
+                plugin.getLogger().info("Hooked PacketEvents via aether-hologram for chest holograms.");
+                return created;
+            }
+            return null;
         } catch (Throwable ex) {
-            plugin.getLogger().warning("Failed to initialize PacketEvents hologram hook: " + ex.getMessage());
-            return HologramBridge.NOOP;
+            plugin.getLogger().warning("Failed to initialize PacketEvents hologram backend: " + ex.getMessage());
+            return null;
         }
     }
 
     public boolean isBridgeAvailable() {
-        return bridge.isAvailable();
+        PacketHologramBackend b = this.backend;
+        return b != null && b.isAvailable();
     }
 
     public boolean isActive() {
@@ -107,16 +103,31 @@ public final class HologramService {
     }
 
     public void start() {
+        if (plugin == null) {
+            return;
+        }
+        if (this.backend == null) {
+            this.backend = detectBackend(plugin);
+        }
         MainConfig.HologramSettings cfg = plugin.getPluginConfig().hologram();
-        bridge.setInterpolationTicks(cfg.interpolationTicks());
         this.hologramConfig = cfg;
-        boolean shouldActivate = bridge.isAvailable() && cfg.enabled();
+        boolean shouldActivate = isBridgeAvailable() && cfg.enabled();
         this.active = shouldActivate;
         if (!shouldActivate) {
             return;
         }
         if (!listenerRegistered) {
-            Bukkit.getPluginManager().registerEvents(new HologramListener(this), plugin);
+            Bukkit.getPluginManager().registerEvents(new Listener() {
+                @EventHandler(priority = EventPriority.MONITOR)
+                public void onJoin(PlayerJoinEvent event) {
+                    onPlayerJoin(event.getPlayer());
+                }
+
+                @EventHandler(priority = EventPriority.MONITOR)
+                public void onQuit(PlayerQuitEvent event) {
+                    onPlayerQuit(event.getPlayer());
+                }
+            }, plugin);
             listenerRegistered = true;
         }
         for (AetherChest chest : plugin.getChestManager().getActiveChests()) {
@@ -131,64 +142,79 @@ public final class HologramService {
 
     public void reload() {
         shutdownRuntimeState();
-        emptyIconCache.clear();
+        emptyIconTemplates.clear();
         start();
     }
 
     public void shutdown() {
         this.active = false;
         shutdownRuntimeState();
-        emptyIconCache.clear();
+        emptyIconTemplates.clear();
     }
 
     private void shutdownRuntimeState() {
-        for (HologramPlayerTracker tracker : List.copyOf(playerTrackers.values())) {
-            tracker.cancelAndDestroyAll(bridge);
+        for (PlayerScanTask task : List.copyOf(playerTasks.values())) {
+            task.cancel();
         }
-        playerTrackers.clear();
+        playerTasks.clear();
         synchronized (registryLock) {
-            for (HologramEntry entry : entriesByPos.values()) {
-                entry.markRemovedAndDestroy(bridge);
+            for (ChestHologramEntry entry : entriesByPos.values()) {
+                entry.removed = true;
             }
             entriesByPos.clear();
             entriesByChunk.clear();
             topologyVersion.incrementAndGet();
         }
+        PacketHologramBackend b = this.backend;
+        if (b != null) {
+            b.clear();
+        }
     }
 
     public void onPlayerJoin(Player player) {
-        if (!active || player == null || !player.isOnline()) {
+        if (!active || plugin == null || player == null || !player.isOnline()) {
             return;
         }
         UUID uuid = player.getUniqueId();
-        HologramPlayerTracker existing = playerTrackers.remove(uuid);
+        PlayerScanTask existing = playerTasks.remove(uuid);
         if (existing != null) {
-            existing.cancelAndDestroyAll(bridge);
+            existing.cancel();
         }
-        HologramPlayerTracker tracker = new HologramPlayerTracker(this, player);
-        playerTrackers.put(uuid, tracker);
+        PlayerScanTask scan = new PlayerScanTask(player);
+        playerTasks.put(uuid, scan);
         int scanTicks = Math.max(1, hologramConfig.scanIntervalTicks());
-        ScheduledTask task = player.getScheduler().runAtFixedRate(
-                plugin,
-                t -> tracker.tick(),
-                () -> playerTrackers.remove(uuid, tracker),
+        ScheduledTask scheduled = plugin.getScheduler().runForEntityTimer(
+                player,
+                t -> scan.tick(),
+                () -> {
+                    playerTasks.remove(uuid, scan);
+                    PacketHologramBackend b = this.backend;
+                    if (b != null) {
+                        b.removePlayer(uuid);
+                    }
+                },
                 1L,
                 scanTicks
         );
-        if (task == null) {
-            playerTrackers.remove(uuid, tracker);
+        if (scheduled == null) {
+            playerTasks.remove(uuid, scan);
             return;
         }
-        tracker.task = task;
+        scan.task = scheduled;
     }
 
     public void onPlayerQuit(Player player) {
         if (player == null) {
             return;
         }
-        HologramPlayerTracker tracker = playerTrackers.remove(player.getUniqueId());
-        if (tracker != null) {
-            tracker.cancelWithoutPackets();
+        UUID uuid = player.getUniqueId();
+        PlayerScanTask existing = playerTasks.remove(uuid);
+        if (existing != null) {
+            existing.cancel();
+        }
+        PacketHologramBackend b = this.backend;
+        if (b != null) {
+            b.removePlayer(uuid);
         }
     }
 
@@ -211,6 +237,10 @@ public final class HologramService {
     }
 
     private void upsertChestEntry(AbstractAetherChest chest) {
+        PacketHologramBackend b = this.backend;
+        if (b == null) {
+            return;
+        }
         HologramSpec spec = resolveEffectiveSpec(chest);
         BlockPosKey pos = chest.getPosition();
         if (spec == null) {
@@ -225,23 +255,22 @@ public final class HologramService {
             }
         }
 
-        HologramEntry created = new HologramEntry(this, chest, spec);
-        HologramEntry replaced;
+        ChestHologramEntry previous;
         synchronized (registryLock) {
-            replaced = entriesByPos.put(pos, created);
-            ChunkKey chunkKey = pos.toChunkKey();
-            CopyOnWriteArrayList<HologramEntry> bucket = entriesByChunk.computeIfAbsent(
-                    chunkKey,
-                    k -> new CopyOnWriteArrayList<>()
-            );
-            if (replaced != null) {
-                bucket.remove(replaced);
+            previous = entriesByPos.remove(pos);
+            if (previous != null) {
+                removeFromChunkBucketLocked(pos.toChunkKey(), previous);
             }
-            bucket.add(created);
-            topologyVersion.incrementAndGet();
         }
-        if (replaced != null) {
-            replaced.markRemovedAndDestroy(bridge);
+        if (previous != null) {
+            previous.destroy(b);
+        }
+
+        ChestHologramEntry created = new ChestHologramEntry(this, b, chest, spec, hologramConfig);
+        synchronized (registryLock) {
+            entriesByPos.put(pos, created);
+            entriesByChunk.computeIfAbsent(pos.toChunkKey(), ignored -> new CopyOnWriteArrayList<>()).add(created);
+            topologyVersion.incrementAndGet();
         }
     }
 
@@ -249,30 +278,26 @@ public final class HologramService {
         if (!active || pos == null) {
             return;
         }
-        HologramEntry removed;
+        ChestHologramEntry removed;
         synchronized (registryLock) {
             removed = entriesByPos.remove(pos);
             if (removed == null) {
                 return;
             }
-            ChunkKey chunkKey = pos.toChunkKey();
-            CopyOnWriteArrayList<HologramEntry> bucket = entriesByChunk.get(chunkKey);
-            if (bucket != null) {
-                bucket.remove(removed);
-                if (bucket.isEmpty()) {
-                    entriesByChunk.remove(chunkKey, bucket);
-                }
-            }
+            removeFromChunkBucketLocked(pos.toChunkKey(), removed);
             topologyVersion.incrementAndGet();
         }
-        removed.markRemovedAndDestroy(bridge);
+        PacketHologramBackend b = this.backend;
+        if (b != null) {
+            removed.destroy(b);
+        }
     }
 
     public void onChunkUnloaded(ChunkKey chunkKey) {
         if (!active || chunkKey == null) {
             return;
         }
-        CopyOnWriteArrayList<HologramEntry> bucket;
+        CopyOnWriteArrayList<ChestHologramEntry> bucket;
         synchronized (registryLock) {
             bucket = entriesByChunk.remove(chunkKey);
             if (bucket == null || bucket.isEmpty()) {
@@ -283,8 +308,11 @@ public final class HologramService {
             }
             topologyVersion.incrementAndGet();
         }
-        for (int i = 0, len = bucket.size(); i < len; i++) {
-            bucket.get(i).markRemovedAndDestroy(bridge);
+        PacketHologramBackend b = this.backend;
+        if (b != null) {
+            for (int i = 0, len = bucket.size(); i < len; i++) {
+                bucket.get(i).destroy(b);
+            }
         }
     }
 
@@ -292,21 +320,21 @@ public final class HologramService {
         if (!active || worldName == null) {
             return;
         }
-        List<HologramEntry> removedList = null;
+        List<ChestHologramEntry> removedList = null;
         synchronized (registryLock) {
-            for (Iterator<Map.Entry<ChunkKey, CopyOnWriteArrayList<HologramEntry>>> it = entriesByChunk.entrySet().iterator();
+            for (Iterator<Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>>> it = entriesByChunk.entrySet().iterator();
                  it.hasNext(); ) {
-                Map.Entry<ChunkKey, CopyOnWriteArrayList<HologramEntry>> entry = it.next();
+                Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entry = it.next();
                 if (!worldName.equals(entry.getKey().worldName())) {
                     continue;
                 }
-                CopyOnWriteArrayList<HologramEntry> bucket = entry.getValue();
+                CopyOnWriteArrayList<ChestHologramEntry> bucket = entry.getValue();
                 it.remove();
                 if (removedList == null) {
                     removedList = new java.util.ArrayList<>(bucket.size());
                 }
                 for (int i = 0, len = bucket.size(); i < len; i++) {
-                    HologramEntry he = bucket.get(i);
+                    ChestHologramEntry he = bucket.get(i);
                     entriesByPos.remove(he.pos);
                     removedList.add(he);
                 }
@@ -315,9 +343,20 @@ public final class HologramService {
                 topologyVersion.incrementAndGet();
             }
         }
-        if (removedList != null) {
+        PacketHologramBackend b = this.backend;
+        if (removedList != null && b != null) {
             for (int i = 0, len = removedList.size(); i < len; i++) {
-                removedList.get(i).markRemovedAndDestroy(bridge);
+                removedList.get(i).destroy(b);
+            }
+        }
+    }
+
+    private void removeFromChunkBucketLocked(ChunkKey chunkKey, ChestHologramEntry entry) {
+        CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(chunkKey);
+        if (bucket != null) {
+            bucket.remove(entry);
+            if (bucket.isEmpty()) {
+                entriesByChunk.remove(chunkKey, bucket);
             }
         }
     }
@@ -355,28 +394,22 @@ public final class HologramService {
                 || spec.iconEnabled();
     }
 
-    @Nullable CopyOnWriteArrayList<HologramEntry> getChunkBucket(String worldName, int chunkX, int chunkZ) {
-        return entriesByChunk.get(new ChunkKey(worldName, chunkX, chunkZ));
-    }
-
-    long getTopologyVersion() {
-        return topologyVersion.get();
-    }
-
-    private @Nullable Object getOrCreateEmptyIcon(@Nullable Material material) {
+    private @Nullable ItemStack getEmptyIconTemplate(@Nullable Material material) {
         if (material == null || material.isAir()) {
             return null;
         }
-        return emptyIconCache.computeIfAbsent(material, m -> {
-            Object converted = bridge.convertItemStack(new ItemStack(m));
-            return converted != null ? converted : NULL_SENTINEL;
-        });
+        return emptyIconTemplates.computeIfAbsent(material, ItemStack::new);
     }
 
-    private static final Object NULL_SENTINEL = new Object();
+    private static @Nullable Component renderLines(List<String> lines, TagResolver resolver) {
+        return HologramTextFormatter.renderLinesToComponent(MiniMessage.miniMessage(), lines, resolver);
+    }
 
-    private String renderLinesToJson(List<String> lines, TagResolver resolver) {
-        return HologramTextFormatter.renderLinesToJson(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage(), GsonComponentSerializer.gson(), lines, resolver);
+    private static @Nullable Component deserializeStatic(@Nullable String json) {
+        if (json == null || json.isEmpty()) {
+            return null;
+        }
+        return GsonComponentSerializer.gson().deserialize(json);
     }
 
     public static TagResolver buildRegularChestTagResolver(
@@ -394,56 +427,137 @@ public final class HologramService {
     ) {
         TagResolver.Builder builder = TagResolver.builder();
         if (ownerName != null) {
-            HologramEntry.addOwnerResolvers(builder, ownerName, placerName != null ? placerName : ownerName, parentDisplayName);
+            ChestHologramEntry.addOwnerResolvers(builder, ownerName, placerName != null ? placerName : ownerName, parentDisplayName);
         }
         if (spec.containerPlaceholders()) {
-            HologramEntry.addRegularContainerResolvers(builder, compact, empty, totalItems, occupiedSlots);
+            ChestHologramEntry.addRegularContainerResolvers(builder, compact, empty, totalItems, occupiedSlots);
         }
         if (spec.salesPlaceholders()) {
-            HologramEntry.addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+            ChestHologramEntry.addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
         }
         return builder.build();
     }
 
-    static final class HologramEntry {
+    private final class PlayerScanTask {
 
-        static final int STATE_NONE = 0;
-        static final int STATE_ACTIVE = 1;
-        static final int STATE_EMPTY = 2;
-        static final int STATE_INVALIDATED = 3;
+        private final Player player;
+        @Nullable ScheduledTask task;
+        private @Nullable String lastWorld;
+        private double lastX;
+        private double lastY;
+        private double lastZ;
+        private long lastTopologyVersion = -1L;
+
+        PlayerScanTask(Player player) {
+            this.player = player;
+        }
+
+        void tick() {
+            PacketHologramBackend b = backend;
+            if (!active || b == null || !player.isOnline()) {
+                cancel();
+                return;
+            }
+            Location loc = player.getLocation();
+            World world = loc.getWorld();
+            if (world == null) {
+                return;
+            }
+
+            String worldName = world.getName();
+            double px = loc.getX();
+            double py = loc.getY();
+            double pz = loc.getZ();
+            int pcx = ((int) Math.floor(px)) >> 4;
+            int pcz = ((int) Math.floor(pz)) >> 4;
+            MainConfig.HologramSettings cfg = hologramConfig;
+            int chunkRadius = cfg.chunkRadius();
+            double maxDistSq = cfg.viewDistanceSq();
+            long nowMs = System.currentTimeMillis();
+
+            for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
+                int cx = pcx + dx;
+                for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
+                    CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(new ChunkKey(worldName, cx, pcz + dz));
+                    if (bucket == null || bucket.isEmpty()) {
+                        continue;
+                    }
+                    for (int i = 0, len = bucket.size(); i < len; i++) {
+                        ChestHologramEntry entry = bucket.get(i);
+                        if (entry.removed || entry.pureStatic) {
+                            continue;
+                        }
+                        double ddx = entry.centerX - px;
+                        double ddy = entry.centerY - py;
+                        double ddz = entry.centerZ - pz;
+                        if ((ddx * ddx + ddy * ddy + ddz * ddz) <= maxDistSq) {
+                            entry.evaluateIfNeeded(b, nowMs);
+                        }
+                    }
+                }
+            }
+
+            long curTopology = topologyVersion.get();
+            boolean needsSpatialSync = lastWorld == null
+                    || curTopology != lastTopologyVersion
+                    || !worldName.equals(lastWorld)
+                    || distSq(px, py, pz, lastX, lastY, lastZ) >= MOVE_PRUNE_THRESHOLD_SQ;
+
+            if (needsSpatialSync) {
+                this.lastWorld = worldName;
+                this.lastX = px;
+                this.lastY = py;
+                this.lastZ = pz;
+                this.lastTopologyVersion = curTopology;
+                b.syncPlayer(player, loc, chunkRadius);
+            }
+        }
+
+        void cancel() {
+            if (task != null) {
+                task.cancel();
+                task = null;
+            }
+        }
+
+        private static double distSq(double x1, double y1, double z1, double x2, double y2, double z2) {
+            double dx = x1 - x2;
+            double dy = y1 - y2;
+            double dz = z1 - z2;
+            return dx * dx + dy * dy + dz * dz;
+        }
+    }
+
+    private static final class ChestHologramEntry {
+
+        private static final int STATE_NONE = 0;
+        private static final int STATE_ACTIVE = 1;
+        private static final int STATE_EMPTY = 2;
+        private static final int STATE_INVALIDATED = 3;
 
         final HologramService service;
         final AbstractAetherChest chest;
         final HologramSpec spec;
-
         final BlockPosKey pos;
         final double centerX;
         final double centerY;
         final double centerZ;
-        final double textX;
-        final double textY;
-        final double textZ;
-        final double iconX;
-        final double iconY;
-        final double iconZ;
 
-        final int textEntityId;
-        final UUID textUuid;
-        final int iconEntityId;
-        final @Nullable UUID iconUuid;
+        final String textId;
+        final @Nullable String iconId;
+        final TextHologram textHologram;
+        final @Nullable ItemHologram iconHologram;
 
         final boolean pureStatic;
         final long refreshIntervalMs;
+        final @Nullable Component staticMainComponent;
+        final @Nullable Component staticEmptyComponent;
+        final @Nullable Component staticInvalidatedComponent;
+
         final Object evalLock = new Object();
-        final Map<UUID, Player> viewers = new ConcurrentHashMap<>();
         final long[] salesScratch = new long[2];
 
         volatile boolean removed = false;
-        volatile String cachedTextJson = "";
-        volatile long textGeneration = 0L;
-        volatile @Nullable Object cachedPeIcon = null;
-        volatile long iconGeneration = 0L;
-
         long lastEvalMs = 0L;
         int lastStateKind = STATE_NONE;
         long lastSourceVersion = Long.MIN_VALUE;
@@ -453,72 +567,81 @@ public final class HologramService {
         @Nullable ItemStack lastBukkitIconTemplate;
         boolean lastIconWasEmptyFallback = false;
 
-        HologramEntry(
+        ChestHologramEntry(
                 HologramService service,
+                PacketHologramBackend backend,
                 AbstractAetherChest chest,
-                HologramSpec spec
+                HologramSpec spec,
+                MainConfig.HologramSettings cfg
         ) {
             this.service = service;
             this.chest = chest;
             this.spec = spec;
-
             this.pos = chest.getPosition();
             this.centerX = pos.x() + 0.5;
             this.centerY = pos.y() + 0.5;
             this.centerZ = pos.z() + 0.5;
-            this.textX = centerX + spec.offsetX();
-            this.textY = pos.y() + spec.offsetY();
-            this.textZ = centerZ + spec.offsetZ();
-            this.iconX = centerX + spec.iconOffsetX();
-            this.iconY = pos.y() + spec.iconOffsetY();
-            this.iconZ = centerZ + spec.iconOffsetZ();
 
-            HologramBridge bridge = service.bridge;
-            this.textEntityId = bridge.allocateEntityId();
-            this.textUuid = UUID.randomUUID();
-            this.iconEntityId = spec.iconEnabled() ? bridge.allocateEntityId() : -1;
-            this.iconUuid = spec.iconEnabled() ? UUID.randomUUID() : null;
-
+            this.staticMainComponent = deserializeStatic(spec.staticLinesJson());
+            this.staticEmptyComponent = deserializeStatic(spec.staticEmptyLinesJson());
+            this.staticInvalidatedComponent = deserializeStatic(spec.staticInvalidatedLinesJson());
             this.pureStatic = spec.isPureStaticRuntime();
+
             if (this.pureStatic) {
-                String precompiled = spec.staticLinesJson();
-                this.cachedTextJson = precompiled != null ? precompiled : "";
-                this.textGeneration = this.cachedTextJson.isEmpty() ? 0L : 1L;
                 this.refreshIntervalMs = 0L;
             } else {
                 long ticks = spec.refreshIntervalTicks() >= 0L
                         ? spec.refreshIntervalTicks()
-                        : service.hologramConfig.defaultRefreshIntervalTicks();
+                        : cfg.defaultRefreshIntervalTicks();
                 this.refreshIntervalMs = ticks <= 0L ? 0L : ticks * 50L;
             }
-        }
 
-        void addViewer(Player player) {
-            if (!removed) {
-                viewers.put(player.getUniqueId(), player);
+            String baseId = pos.serialize();
+            this.textId = baseId + ":text";
+            this.textHologram = backend.registerText(
+                    textId,
+                    pos.worldName(),
+                    centerX + spec.offsetX(),
+                    pos.y() + spec.offsetY(),
+                    centerZ + spec.offsetZ(),
+                    cfg.viewDistance(),
+                    spec,
+                    cfg.interpolationTicks(),
+                    this.pureStatic ? this.staticMainComponent : null
+            );
+
+            if (spec.iconEnabled()) {
+                this.iconId = baseId + ":icon";
+                this.iconHologram = backend.registerIcon(
+                        iconId,
+                        pos.worldName(),
+                        centerX + spec.iconOffsetX(),
+                        pos.y() + spec.iconOffsetY(),
+                        centerZ + spec.iconOffsetZ(),
+                        cfg.viewDistance(),
+                        spec,
+                        cfg.interpolationTicks(),
+                        null
+                );
+            } else {
+                this.iconId = null;
+                this.iconHologram = null;
+            }
+
+            if (!this.pureStatic) {
+                evaluateIfNeeded(backend, System.currentTimeMillis());
             }
         }
 
-        void removeViewer(UUID playerId) {
-            viewers.remove(playerId);
-        }
-
-        void markRemovedAndDestroy(HologramBridge bridge) {
+        void destroy(PacketHologramBackend backend) {
             this.removed = true;
-            if (viewers.isEmpty()) {
-                return;
-            }
-            int[] ids = iconEntityId >= 0 ? new int[]{textEntityId, iconEntityId} : new int[]{textEntityId};
-            for (Iterator<Player> it = viewers.values().iterator(); it.hasNext(); ) {
-                Player viewer = it.next();
-                it.remove();
-                if (viewer != null && viewer.isOnline()) {
-                    bridge.destroyEntities(viewer, ids, ids.length);
-                }
+            backend.unregister(textId);
+            if (iconId != null) {
+                backend.unregister(iconId);
             }
         }
 
-        void evaluateIfNeeded(long nowMs) {
+        void evaluateIfNeeded(PacketHologramBackend backend, long nowMs) {
             if (pureStatic || removed) {
                 return;
             }
@@ -533,11 +656,14 @@ public final class HologramService {
                     return;
                 }
                 lastEvalMs = nowMs;
-                evaluateLocked(nowMs);
+                evaluateLocked(backend, nowMs);
             }
         }
 
-        void evaluateLocked(long nowMs) {
+        private void evaluateLocked(PacketHologramBackend backend, long nowMs) {
+            if (service.plugin == null) {
+                return;
+            }
             MainConfig.HologramSettings cfg = service.hologramConfig;
             boolean compact = service.plugin.getPluginConfig().settings().compactNumberFormat();
 
@@ -548,20 +674,22 @@ public final class HologramService {
                 }
                 lastOwnerName = ownerName;
                 lastStateKind = STATE_INVALIDATED;
-                clearIconLocked();
+                boolean flipped = clearIconLocked(backend);
 
-                String nextJson;
-                if (spec.staticInvalidatedLinesJson() != null) {
-                    nextJson = spec.staticInvalidatedLinesJson();
-                } else if (spec.invalidatedLines().isEmpty() && spec.staticLinesJson() != null) {
-                    nextJson = spec.staticLinesJson();
+                Component nextText;
+                if (staticInvalidatedComponent != null) {
+                    nextText = staticInvalidatedComponent;
+                } else if (spec.invalidatedLines().isEmpty() && staticMainComponent != null) {
+                    nextText = staticMainComponent;
                 } else {
                     List<String> targetLines = spec.invalidatedLines().isEmpty() ? spec.lines() : spec.invalidatedLines();
                     TagResolver.Builder builder = TagResolver.builder();
                     addOwnerResolvers(builder, chest, chest, ownerName);
-                    nextJson = service.renderLinesToJson(targetLines, builder.build());
+                    nextText = renderLines(targetLines, builder.build());
                 }
-                publishTextIfChangedLocked(nextJson);
+                if (backend.updateText(textHologram, nextText) || flipped) {
+                    service.topologyVersion.incrementAndGet();
+                }
                 return;
             }
 
@@ -594,11 +722,8 @@ public final class HologramService {
                 lastOwnerName = ownerName;
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
-                if (spec.iconEnabled()) {
-                    updateIconLocked(empty ? null : view.storedTemplate());
-                }
-
-                String nextJson = renderContainerLinesLocked(
+                boolean flipped = spec.iconEnabled() && updateIconLocked(backend, empty ? null : view.storedTemplate());
+                Component nextText = renderContainerLinesLocked(
                         backing,
                         cfg,
                         compact,
@@ -613,7 +738,9 @@ public final class HologramService {
                         curSalesScaled,
                         curSalesItems
                 );
-                publishTextIfChangedLocked(nextJson);
+                if (backend.updateText(textHologram, nextText) || flipped) {
+                    service.topologyVersion.incrementAndGet();
+                }
                 return;
             }
 
@@ -640,11 +767,8 @@ public final class HologramService {
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
                 ItemStack primaryItem = (empty || !spec.iconEnabled()) ? null : summary.primaryItem();
-                if (spec.iconEnabled()) {
-                    updateIconLocked(primaryItem);
-                }
-
-                String nextJson = renderContainerLinesLocked(
+                boolean flipped = spec.iconEnabled() && updateIconLocked(backend, primaryItem);
+                Component nextText = renderContainerLinesLocked(
                         backing,
                         cfg,
                         compact,
@@ -659,11 +783,13 @@ public final class HologramService {
                         curSalesScaled,
                         curSalesItems
                 );
-                publishTextIfChangedLocked(nextJson);
+                if (backend.updateText(textHologram, nextText) || flipped) {
+                    service.topologyVersion.incrementAndGet();
+                }
             }
         }
 
-        String renderContainerLinesLocked(
+        private @Nullable Component renderContainerLinesLocked(
                 AbstractAetherChest backing,
                 MainConfig.HologramSettings cfg,
                 boolean compact,
@@ -678,12 +804,12 @@ public final class HologramService {
                 long curSalesScaled,
                 long curSalesItems
         ) {
-            if (empty && spec.staticEmptyLinesJson() != null) {
-                return spec.staticEmptyLinesJson();
+            if (empty && staticEmptyComponent != null) {
+                return staticEmptyComponent;
             }
             boolean useEmptyLines = empty && !spec.emptyLines().isEmpty();
-            if (!useEmptyLines && spec.staticLinesJson() != null) {
-                return spec.staticLinesJson();
+            if (!useEmptyLines && staticMainComponent != null) {
+                return staticMainComponent;
             }
             List<String> targetLines = useEmptyLines ? spec.emptyLines() : spec.lines();
             if (isStorageUnit) {
@@ -703,7 +829,7 @@ public final class HologramService {
                 if (spec.salesPlaceholders()) {
                     addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
                 }
-                return service.renderLinesToJson(targetLines, builder.build());
+                return renderLines(targetLines, builder.build());
             }
             String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
             TagResolver resolver = buildRegularChestTagResolver(
@@ -719,56 +845,40 @@ public final class HologramService {
                     curSalesScaled,
                     curSalesItems
             );
-            return service.renderLinesToJson(targetLines, resolver);
+            return renderLines(targetLines, resolver);
         }
 
-        void updateIconLocked(@Nullable ItemStack itemTemplate) {
+        private boolean updateIconLocked(PacketHologramBackend backend, @Nullable ItemStack itemTemplate) {
+            if (iconHologram == null) {
+                return false;
+            }
             if (ItemUtil.isEmpty(itemTemplate)) {
                 if (spec.hideIconWhenEmpty() || spec.emptyIconMaterial() == null) {
-                    clearIconLocked();
-                    return;
+                    return clearIconLocked(backend);
                 }
-                if (lastIconWasEmptyFallback && cachedPeIcon != null) {
-                    return;
+                if (lastIconWasEmptyFallback) {
+                    return false;
                 }
-                Object fallback = service.getOrCreateEmptyIcon(spec.emptyIconMaterial());
-                Object resolved = (fallback == NULL_SENTINEL) ? null : fallback;
+                ItemStack fallback = service.getEmptyIconTemplate(spec.emptyIconMaterial());
                 lastBukkitIconTemplate = null;
-                lastIconWasEmptyFallback = resolved != null;
-                if (!Objects.equals(cachedPeIcon, resolved)) {
-                    cachedPeIcon = resolved;
-                    iconGeneration++;
-                }
-                return;
+                lastIconWasEmptyFallback = fallback != null;
+                return backend.updateIcon(iconHologram, fallback);
             }
 
             if (!lastIconWasEmptyFallback
                     && lastBukkitIconTemplate != null
                     && (lastBukkitIconTemplate == itemTemplate || lastBukkitIconTemplate.isSimilar(itemTemplate))) {
-                return;
+                return false;
             }
-
-            Object converted = service.bridge.convertItemStack(itemTemplate);
             lastBukkitIconTemplate = itemTemplate;
             lastIconWasEmptyFallback = false;
-            cachedPeIcon = converted;
-            iconGeneration++;
+            return backend.updateIcon(iconHologram, itemTemplate);
         }
 
-        void clearIconLocked() {
+        private boolean clearIconLocked(PacketHologramBackend backend) {
             lastBukkitIconTemplate = null;
             lastIconWasEmptyFallback = false;
-            if (cachedPeIcon != null) {
-                cachedPeIcon = null;
-                iconGeneration++;
-            }
-        }
-
-        void publishTextIfChangedLocked(String nextJson) {
-            if (!nextJson.equals(cachedTextJson)) {
-                cachedTextJson = nextJson;
-                textGeneration++;
-            }
+            return iconHologram != null && backend.updateIcon(iconHologram, null);
         }
 
         static void addOwnerResolvers(
@@ -863,5 +973,4 @@ public final class HologramService {
                     .resolver(Placeholder.unparsed("sales_window_minutes", String.valueOf(minutes)));
         }
     }
-
 }

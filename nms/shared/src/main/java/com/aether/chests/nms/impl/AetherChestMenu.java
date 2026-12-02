@@ -1,14 +1,15 @@
 package com.aether.chests.nms.impl;
 
+import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.platform.BlockEntityHandle;
+import com.aether.runtime.scheduler.AetherScheduler;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.inventory.CraftInventoryView;
 import org.bukkit.plugin.Plugin;
@@ -162,10 +163,10 @@ public final class AetherChestMenu extends ChestMenu {
                 nmsEntity.stopOpenPlayer(player);
             }
         };
-        if (Bukkit.isOwnedByCurrentRegion(loc)) {
-            closeTask.run();
+        if (plugin instanceof AetherChestsPlugin aetherPlugin) {
+            aetherPlugin.getScheduler().runHereOrAtLocation(loc, closeTask);
         } else {
-            Bukkit.getRegionScheduler().execute(plugin, loc, closeTask);
+            new AetherScheduler(plugin).runHereOrAtLocation(loc, closeTask);
         }
     }
 }

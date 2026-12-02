@@ -8,7 +8,6 @@ import com.aether.config.node.ConfigNode;
 import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
-import com.aether.chests.api.model.HologramSpec;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.model.ParticleSpec;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
@@ -23,7 +22,6 @@ import org.bukkit.Particle;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -97,30 +95,8 @@ public final class AetherCodecs {
             }
     );
 
-    public static final ConfigCodec<MainConfig.StackerProviderType> STACKER_PROVIDER = ConfigCodec.of(
-            value -> {
-                String raw = value.asString("AUTO");
-                if (raw == null || raw.isBlank()) {
-                    return MainConfig.StackerProviderType.AUTO;
-                }
-                String normalized = raw.trim().toUpperCase(Locale.ROOT);
-                return switch (normalized) {
-                    case "AUTO" -> MainConfig.StackerProviderType.AUTO;
-                    case "ROSESTACKER" -> MainConfig.StackerProviderType.ROSESTACKER;
-                    case "DEFAULT" -> MainConfig.StackerProviderType.DEFAULT;
-                    default -> {
-                        value.diagnostics().warn(
-                                DiagnosticCategory.TYPE,
-                                value.span(),
-                                value.path(),
-                                "Unknown stacker-provider '" + raw + "' (expected AUTO, ROSESTACKER, or DEFAULT); defaulting to AUTO."
-                        );
-                        yield MainConfig.StackerProviderType.AUTO;
-                    }
-                };
-            },
-            (provider, ctx) -> ConfigNode.ScalarNode.of(provider.name())
-    );
+    public static final ConfigCodec<MainConfig.StackerProviderType> STACKER_PROVIDER =
+            PaperCodecs.lenientEnumCodec(MainConfig.StackerProviderType.class, MainConfig.StackerProviderType.AUTO, "stacker-provider");
 
     public static final ConfigCodec<PricesConfig.PriceTable> PRICE_TABLE = ConfigCodec.of(
             value -> {
@@ -177,46 +153,5 @@ public final class AetherCodecs {
                 .register(SuctionRange.class, SUCTION_RANGE)
                 .register(MainConfig.StackerProviderType.class, STACKER_PROVIDER)
                 .register(PricesConfig.PriceTable.class, PRICE_TABLE);
-    }
-
-    public static int parseArgbColor(ConfigSection section, String key, int defaultValue) {
-        if (!section.has(key)) {
-            return defaultValue;
-        }
-        ConfigValue value = section.valueExact(key);
-        String raw = value.asString(null);
-        if (raw == null || raw.isBlank()) {
-            return defaultValue;
-        }
-        String trimmed = raw.trim();
-        if (trimmed.equalsIgnoreCase("default")) {
-            return HologramSpec.DEFAULT_BACKGROUND_COLOR;
-        }
-        if (!trimmed.contains(",") && !trimmed.startsWith("#")
-                && !trimmed.startsWith("0x") && !trimmed.startsWith("0X")
-                && !trimmed.equalsIgnoreCase("transparent") && !trimmed.equalsIgnoreCase("none")) {
-            try {
-                return Integer.parseInt(trimmed);
-            } catch (NumberFormatException ignored) {
-                section.diagnostics().warn(
-                        DiagnosticCategory.TYPE,
-                        value.span(),
-                        value.path(),
-                        "Invalid ARGB color '" + raw + "'; expected #AARRGGBB, #RRGGBB, 'transparent', or integer."
-                );
-                return defaultValue;
-            }
-        }
-        try {
-            return PaperCodecs.BUKKIT_COLOR.decode(value).asARGB();
-        } catch (ConfigDecodeException ex) {
-            section.diagnostics().warn(
-                    DiagnosticCategory.TYPE,
-                    value.span(),
-                    value.path(),
-                    ex.getMessage() + "; using default."
-            );
-            return defaultValue;
-        }
     }
 }

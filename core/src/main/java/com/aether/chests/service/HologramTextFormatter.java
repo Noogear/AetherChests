@@ -4,33 +4,31 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
 /**
- * MiniMessage-to-JSON hologram text serializer extracted from {@link HologramService}.
+ * MiniMessage hologram text renderer producing native Adventure {@link Component}s.
  */
 final class HologramTextFormatter {
 
     private HologramTextFormatter() {
     }
 
-    static String renderLinesToJson(
+    static @Nullable Component renderLinesToComponent(
             MiniMessage miniMessage,
-            GsonComponentSerializer gsonSerializer,
             List<String> lines,
             TagResolver resolver
     ) {
         if (lines == null || lines.isEmpty()) {
-            return gsonSerializer.serialize(Component.empty());
+            return null;
         }
         if (lines.size() == 1) {
             String line = lines.get(0);
-            Component c = (line == null || line.isEmpty())
+            return (line == null || line.isEmpty())
                     ? Component.empty()
                     : miniMessage.deserialize(line, resolver);
-            return gsonSerializer.serialize(c);
         }
         TextComponent.Builder builder = Component.text();
         for (int i = 0, size = lines.size(); i < size; i++) {
@@ -42,6 +40,6 @@ final class HologramTextFormatter {
                 builder.append(miniMessage.deserialize(line, resolver));
             }
         }
-        return gsonSerializer.serialize(builder.build());
+        return builder.build();
     }
 }

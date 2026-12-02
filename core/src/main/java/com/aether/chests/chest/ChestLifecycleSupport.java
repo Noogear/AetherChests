@@ -237,7 +237,7 @@ final class ChestLifecycleSupport {
                 continue;
             }
             CompletableFuture<List<ChestSnapshot>> future = new CompletableFuture<>();
-            Bukkit.getRegionScheduler().execute(mgr.plugin, loc, () -> {
+            mgr.plugin.getScheduler().runAtLocation(loc, () -> {
                 try {
                     List<ChestSnapshot> snapshots = new ArrayList<>(chests.size());
                     for (AbstractAetherChest chest : chests) {
@@ -314,17 +314,12 @@ final class ChestLifecycleSupport {
             if (loc == null) {
                 continue;
             }
-            Runnable updateTask = () -> {
+            mgr.plugin.getScheduler().runHereOrAtLocation(loc, () -> {
                 chest.updateProfile(updated);
                 if (!(chest instanceof LinkedAetherChest)) {
                     syncChildrenOfParent(chest.getPosition());
                 }
-            };
-            if (Bukkit.isOwnedByCurrentRegion(loc)) {
-                updateTask.run();
-            } else {
-                Bukkit.getRegionScheduler().execute(mgr.plugin, loc, updateTask);
-            }
+            });
         }
     }
 
@@ -338,15 +333,10 @@ final class ChestLifecycleSupport {
             if (child instanceof LinkedAetherChest linked && !linked.isRemoved()) {
                 Location childLoc = childPos.toLocation();
                 if (childLoc != null) {
-                    Runnable syncTask = () -> {
+                    mgr.plugin.getScheduler().runHereOrAtLocation(childLoc, () -> {
                         syncChestTicker(linked);
                         mgr.plugin.getHologramService().onChestProfileUpdated(linked);
-                    };
-                    if (Bukkit.isOwnedByCurrentRegion(childLoc)) {
-                        syncTask.run();
-                    } else {
-                        Bukkit.getRegionScheduler().execute(mgr.plugin, childLoc, syncTask);
-                    }
+                    });
                 }
             }
         }
@@ -516,16 +506,11 @@ final class ChestLifecycleSupport {
         if (loc == null) {
             return;
         }
-        Runnable register = () -> {
+        mgr.plugin.getScheduler().runHereOrAtLocation(loc, () -> {
             if (!ticker.isRemoved() && loc.isChunkLoaded() && loc.getWorld() != null) {
                 mgr.plugin.getNmsBridge().registerChunkTicker(loc.getWorld(), ticker);
             }
-        };
-        if (Bukkit.isOwnedByCurrentRegion(loc)) {
-            register.run();
-        } else {
-            Bukkit.getRegionScheduler().execute(mgr.plugin, loc, register);
-        }
+        });
     }
 
     AbstractAetherChest activateFromUnloadedLocked(UnloadedChestData data) {
@@ -580,11 +565,7 @@ final class ChestLifecycleSupport {
             viewers.addAll(page.getViewers());
         }
         for (HumanEntity viewer : viewers) {
-            if (Bukkit.isOwnedByCurrentRegion(viewer)) {
-                viewer.closeInventory();
-            } else {
-                viewer.getScheduler().run(mgr.plugin, task -> viewer.closeInventory(), null);
-            }
+            mgr.plugin.getScheduler().runHereOrForEntity(viewer, viewer::closeInventory, null);
         }
     }
 

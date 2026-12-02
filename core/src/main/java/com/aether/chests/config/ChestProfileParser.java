@@ -1,8 +1,8 @@
 package com.aether.chests.config;
 
 import com.aether.config.paper.MessageBundle;
-import com.aether.gui.item.GuiItemSpec;
-import com.aether.gui.item.GuiItems;
+import com.aether.item.GuiItemSpec;
+import com.aether.item.GuiItems;
 
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.view.ConfigSection;
@@ -86,14 +86,7 @@ public final class ChestProfileParser {
             if (Bukkit.getServer() == null) {
                 return null;
             }
-            return GuiItems.fromSpec(
-                    spec,
-                    material,
-                    spec.name() != null ? messageService.deserialize(spec.name()) : null,
-                    !spec.lore().isEmpty() ? messageService.deserializeLines(spec.lore()) : List.of(),
-                    spec.glow(),
-                    null
-            );
+            return GuiItems.fromSpec(spec, material, null, List.of(), spec.glow(), null);
         };
     }
 
@@ -440,7 +433,7 @@ public final class ChestProfileParser {
         }
         float textScale = (float) holo.getDouble("text-scale", 1.0, 0.05, 16.0);
         int lineWidth = holo.getInt("line-width", 220, 16, 2048);
-        int backgroundColor = AetherCodecs.parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
+        int backgroundColor = com.aether.config.paper.PaperCodecs.parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
         int opacityInt = holo.getInt("text-opacity", 255, 0, 255);
         byte textOpacity = (byte) opacityInt;
         boolean shadow = holo.getBoolean("shadow", true);
@@ -601,8 +594,7 @@ public final class ChestProfileParser {
     }
 
     private static boolean isValidHandheldItemMaterial(@Nullable Material material) {
-        if (material == null || material.isLegacy()
-                || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
+        if (material == null || material == Material.AIR || material == Material.CAVE_AIR || material == Material.VOID_AIR) {
             return false;
         }
         return Bukkit.getServer() == null || material.isItem();

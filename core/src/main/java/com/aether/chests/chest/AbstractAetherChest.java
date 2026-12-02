@@ -424,7 +424,7 @@ public abstract class AbstractAetherChest implements AetherChest {
         }
 
         if (wasSwitching || checkNextTick) {
-            player.getScheduler().runDelayed(plugin, task -> finalizeViewerClose(player, uuid), null, 1L);
+            plugin.getScheduler().runForEntityLater(player, () -> finalizeViewerClose(player, uuid), null, 1L);
             return;
         }
         removeViewerAndSync(player, uuid);
@@ -492,11 +492,7 @@ public abstract class AbstractAetherChest implements AetherChest {
                 loc.getWorld().sendGameEvent(actor, GameEvent.CONTAINER_CLOSE, loc.toVector());
             }
         };
-        if (Bukkit.isOwnedByCurrentRegion(loc)) {
-            task.run();
-        } else {
-            Bukkit.getRegionScheduler().execute(plugin, loc, task);
-        }
+        plugin.getScheduler().runHereOrAtLocation(loc, task);
     }
 
     public @Nullable BlockEntityHandle getBlockEntity() {
@@ -649,6 +645,24 @@ public abstract class AbstractAetherChest implements AetherChest {
     public abstract boolean canPlaceNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
 
     public abstract boolean canTakeNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
+
+    protected final void handleOutsideClickPaging(InventoryClickEvent event, int totalPages) {
+        if (event.getSlotType() != org.bukkit.event.inventory.InventoryType.SlotType.OUTSIDE || totalPages <= 1) {
+            return;
+        }
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        int current = getPageIndex(event.getView().getTopInventory());
+        if (current < 0) {
+            return;
+        }
+        if (event.getClick() == org.bukkit.event.inventory.ClickType.LEFT && current > 0) {
+            openPage(player, current - 1);
+        } else if (event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT && current + 1 < totalPages) {
+            openPage(player, current + 1);
+        }
+    }
 
     public abstract void handleInventoryClick(InventoryClickEvent event);
 

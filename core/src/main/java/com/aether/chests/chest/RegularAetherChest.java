@@ -194,7 +194,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
                     }
                     return this.hologramSummary;
                 }
-                org.bukkit.Bukkit.getRegionScheduler().execute(plugin, loc, () -> {
+                plugin.getScheduler().runAtLocation(loc, () -> {
                     try {
                         if (!isRemoved()) {
                             recomputeHologramSummary();
@@ -530,21 +530,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
 
     @Override
     public void handleInventoryClick(InventoryClickEvent event) {
-        if (event.getSlotType() != InventoryType.SlotType.OUTSIDE || pages.size() <= 1) {
-            return;
-        }
-        if (!(event.getWhoClicked() instanceof Player player)) {
-            return;
-        }
-        int current = getPageIndex(event.getView().getTopInventory());
-        if (current < 0) {
-            return;
-        }
-        if (event.getClick() == ClickType.LEFT && current > 0) {
-            openPage(player, current - 1);
-        } else if (event.getClick() == ClickType.RIGHT && current + 1 < pages.size()) {
-            openPage(player, current + 1);
-        }
+        handleOutsideClickPaging(event, pages.size());
     }
 
     @Override

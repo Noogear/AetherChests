@@ -928,125 +928,6 @@ class AetherChestsUnitTest {
                 () -> "Unexpected warnings parsing linked-chest permissions: " + logged);
     }
 
-    @Test
-    void preMonitorProtectionProbeSkipsMonitorOwningPluginAndCraftEngine() {
-        org.bukkit.plugin.Plugin selfPlugin = fakePlugin("AetherChests", true);
-        org.bukkit.plugin.Plugin craftEnginePlugin = fakePlugin("CraftEngine", true);
-        org.bukkit.plugin.Plugin territoryPlugin = fakePlugin("Residence", true);
-        org.bukkit.plugin.Plugin loggerPlugin = fakePlugin("CoreProtect", true);
-
-        org.bukkit.event.Listener dummyListener = new org.bukkit.event.Listener() {};
-        AtomicBoolean selfCalled = new AtomicBoolean(false);
-        AtomicBoolean craftEngineCalled = new AtomicBoolean(false);
-        AtomicBoolean monitorCalled = new AtomicBoolean(false);
-        AtomicBoolean ignoredAfterCancelCalled = new AtomicBoolean(false);
-        AtomicBoolean receiveCancelledBeforeMonitorCalled = new AtomicBoolean(false);
-
-        ProbeTestEvent probeEvent = new ProbeTestEvent();
-        org.bukkit.plugin.RegisteredListener[] listeners = new org.bukkit.plugin.RegisteredListener[]{
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> ((org.bukkit.event.Cancellable) e).setCancelled(true),
-                        org.bukkit.event.EventPriority.NORMAL,
-                        territoryPlugin,
-                        false
-                ),
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> selfCalled.set(true),
-                        org.bukkit.event.EventPriority.HIGH,
-                        selfPlugin,
-                        false
-                ),
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> craftEngineCalled.set(true),
-                        org.bukkit.event.EventPriority.HIGH,
-                        craftEnginePlugin,
-                        false
-                ),
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> ignoredAfterCancelCalled.set(true),
-                        org.bukkit.event.EventPriority.HIGHEST,
-                        territoryPlugin,
-                        true
-                ),
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> receiveCancelledBeforeMonitorCalled.set(true),
-                        org.bukkit.event.EventPriority.HIGHEST,
-                        territoryPlugin,
-                        false
-                ),
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> monitorCalled.set(true),
-                        org.bukkit.event.EventPriority.MONITOR,
-                        loggerPlugin,
-                        false
-                )
-        };
-
-        ProtectionService.dispatchPreMonitorListeners(selfPlugin, listeners, probeEvent);
-        assertTrue(probeEvent.isCancelled());
-        assertFalse(selfCalled.get());
-        assertFalse(craftEngineCalled.get());
-        assertFalse(ignoredAfterCancelCalled.get());
-        assertTrue(receiveCancelledBeforeMonitorCalled.get());
-        assertFalse(monitorCalled.get());
-
-        // Even when allowed (not cancelled), MONITOR audit plugins must never be called by probes.
-        ProbeTestEvent allowedEvent = new ProbeTestEvent();
-        org.bukkit.plugin.RegisteredListener[] allowedOnlyListeners = new org.bukkit.plugin.RegisteredListener[]{
-                new org.bukkit.plugin.RegisteredListener(
-                        dummyListener,
-                        (l, e) -> monitorCalled.set(true),
-                        org.bukkit.event.EventPriority.MONITOR,
-                        loggerPlugin,
-                        true
-                )
-        };
-        ProtectionService.dispatchPreMonitorListeners(selfPlugin, allowedOnlyListeners, allowedEvent);
-        assertFalse(allowedEvent.isCancelled());
-        assertFalse(monitorCalled.get());
-    }
-
-    private static org.bukkit.plugin.Plugin fakePlugin(String name, boolean enabled) {
-        return (org.bukkit.plugin.Plugin) java.lang.reflect.Proxy.newProxyInstance(
-                org.bukkit.plugin.Plugin.class.getClassLoader(),
-                new Class<?>[]{org.bukkit.plugin.Plugin.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getName" -> name;
-                    case "isEnabled" -> enabled;
-                    case "getLogger" -> Logger.getLogger(name);
-                    case "equals" -> proxy == args[0];
-                    case "hashCode" -> System.identityHashCode(proxy);
-                    default -> null;
-                }
-        );
-    }
-
-    private static final class ProbeTestEvent extends org.bukkit.event.Event implements org.bukkit.event.Cancellable {
-        private static final org.bukkit.event.HandlerList HANDLERS = new org.bukkit.event.HandlerList();
-        private boolean cancelled = false;
-
-        @Override
-        public boolean isCancelled() {
-            return cancelled;
-        }
-
-        @Override
-        public void setCancelled(boolean cancel) {
-            this.cancelled = cancel;
-        }
-
-        @Override
-        public org.bukkit.event.HandlerList getHandlers() {
-            return HANDLERS;
-        }
-    }
-
     private static void assertSameOrEquals(Object expected, Object actual) {
         assertEquals(expected, actual);
     }
@@ -1079,7 +960,7 @@ class AetherChestsUnitTest {
 
         assertEquals("1.25K", NumberFormatUtil.formatMoney(new java.math.BigDecimal("1250.5"), true));
         assertEquals("1,250.5", NumberFormatUtil.formatExactMoney(new java.math.BigDecimal("1250.50")));
-        assertFalse(com.aether.chests.hook.hologram.HologramBridge.NOOP.isAvailable());
+        assertFalse(new com.aether.chests.service.HologramService(null).isBridgeAvailable());
     }
 
     @Test

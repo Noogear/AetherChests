@@ -1,9 +1,7 @@
 package com.aether.chests.command;
 
-import com.aether.config.paper.MessageBundle;
-
+import com.aether.command.AetherCommandRegistrar;
 import com.aether.command.CommandHelpers;
-import com.aether.config.core.ReloadResult;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.PaperDiagnostics;
 import com.aether.chests.AetherChestsPlugin;
@@ -19,7 +17,6 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
-import io.papermc.paper.command.brigadier.argument.resolvers.selector.PlayerSelectorArgumentResolver;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
@@ -41,7 +38,7 @@ public final class AetherCommands {
         this.plugin = plugin;
     }
 
-    public void register(Commands registrar) {
+    public void register(AetherCommandRegistrar registrar) {
         var root = Commands.literal("aetherchests")
                 .requires(CommandHelpers.permission("aetherchests.admin"))
                 .then(Commands.literal("give")
@@ -70,7 +67,7 @@ public final class AetherCommands {
                         .requires(CommandHelpers.permission("aetherchests.admin"))
                         .executes(this::executeStatus));
 
-        registrar.register(root.build(), "AetherChests 管理命令", List.of("ac"));
+        registrar.register(root, "AetherChests 管理命令", List.of("ac"));
     }
 
 
@@ -91,13 +88,11 @@ public final class AetherCommands {
 
     private int executeGive(CommandContext<CommandSourceStack> ctx, int amount) throws CommandSyntaxException {
         CommandSender sender = ctx.getSource().getSender();
-        PlayerSelectorArgumentResolver resolver = ctx.getArgument("target", PlayerSelectorArgumentResolver.class);
-        List<Player> targets = resolver.resolve(ctx.getSource());
-        if (targets.isEmpty()) {
+        Player target = CommandHelpers.resolveSinglePlayer(ctx, "target");
+        if (target == null) {
             plugin.getMessageService().send(sender, "common.invalid-player", Placeholder.unparsed("player", "unknown"));
             return Command.SINGLE_SUCCESS;
         }
-        Player target = targets.get(0);
 
         String chestId = StringArgumentType.getString(ctx, "chest");
         ChestProfile profile = plugin.getPluginConfig().profile(chestId);
@@ -107,18 +102,13 @@ public final class AetherCommands {
         }
 
         ItemStack item = plugin.getChestManager().createChestItem(profile, amount);
-        Runnable giveTask = () -> ItemUtil.dropOrCollect(
+        plugin.getScheduler().runHereOrForEntity(target, () -> ItemUtil.dropOrCollect(
                 target,
                 List.of(item),
                 true,
                 target.getLocation(),
                 plugin.getStackerProvider()
-        );
-        if (Bukkit.isOwnedByCurrentRegion(target)) {
-            giveTask.run();
-        } else {
-            target.getScheduler().run(plugin, t -> giveTask.run(), null);
-        }
+        ), null);
 
         TagResolver placeholders = TagResolver.builder()
                 .resolver(Placeholder.unparsed("player", target.getName()))
@@ -205,14 +195,15 @@ public final class AetherCommands {
         var msgResult = plugin.getMessageService().reload();
         PaperDiagnostics.flush(msgResult.diagnostics(), plugin.getComponentLogger());
         PluginConfig.ReloadReport cfgReport = plugin.getPluginConfig().reload();
+        plugin.getMessageService().setDefaultLocale(java.util.Locale.forLanguageTag(
+                com.aether.config.core.AetherDataLayout.normalizeLocale(plugin.getPluginConfig().main().locale()).replace('_', '-')
+        ));
 
         if (sender instanceof Player) {
             ConfigDiagnostics combined = new ConfigDiagnostics();
             combined.addAll(msgResult.diagnostics());
             combined.addAll(cfgReport.diagnostics());
-            if (!combined.isEmpty()) {
-                PaperDiagnostics.send(combined, sender);
-            }
+            CommandHelpers.reportDiagnostics(sender, combined);
         }
 
         plugin.refreshConfiguredStackerProvider();
