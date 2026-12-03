@@ -1,6 +1,7 @@
-############################################################
-#                    自动收集箱定义                          #
-############################################################
+# 自动收集箱模板 (CHEST)
+# 标题占位符 (visuals.title): {page}, {pages}, {owner}, {placer}
+# 全息占位符 (visuals.hologram): {total_items}, {occupied_slots}, {owner}, {placer},
+#                               {sales_window}, {sales_exact}, {sales_items}, {sales_window_minutes}
 
 chests:
   chunk_collector:
@@ -12,7 +13,7 @@ chests:
         lore:
           - "<gray>自动吸取当前区块内的掉落物"
       block:
-        # 原生支持 CHEST / TRAPPED_CHEST / BARREL
+        # 支持 CHEST / TRAPPED_CHEST / BARREL
         material: CHEST
     storage:
       rows: 6
@@ -34,7 +35,6 @@ chests:
       allow-input: true
       allow-output: true
     visuals:
-      # 支持 {page}、{pages}、{owner}、{placer} 等占位符
       title: "<gradient:#f59e0b:#fbbf24>区块收集箱</gradient>"
       particles:
         idle:
@@ -62,6 +62,5 @@ chests:
         view-range: 1.0
         icon:
           enabled: false
-        # 不含动态占位符时将在加载期预编译，运行期零文本刷新开销
         lines:
           - "<gradient:#f59e0b:#fbbf24>区块收集箱</gradient>"

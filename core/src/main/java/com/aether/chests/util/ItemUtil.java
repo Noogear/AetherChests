@@ -1,7 +1,7 @@
 package com.aether.chests.util;
 
 import com.aether.chests.api.hook.StackerProvider;
-import com.aether.runtime.inventory.InventoryDrops;
+import com.aether.item.InventoryDrops;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -89,7 +89,10 @@ public final class ItemUtil {
                 }
                 continue;
             }
-            InventoryDrops.dropRawStacksSafely(plugin, location, template, remaining, stacksBudget);
+            int maxPerTick = (plugin instanceof com.aether.chests.AetherChestsPlugin ac && ac.getPluginConfig() != null)
+                    ? ac.getPluginConfig().settings().maxRawStacksPerTick()
+                    : InventoryDrops.DEFAULT_MAX_RAW_STACKS_PER_TICK;
+            InventoryDrops.dropRawStacksSafely(plugin, location, template, remaining, stacksBudget, maxPerTick);
             return;
         }
     }

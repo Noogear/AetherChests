@@ -10,6 +10,7 @@ aether-config-core = { module = "com.aether:aether-config-core", version.ref = "
 aether-config-yaml = { module = "com.aether:aether-config-yaml", version.ref = "aetherLib" }
 aether-config-paper = { module = "com.aether:aether-config-paper", version.ref = "aetherLib" }
 aether-common = { module = "com.aether:aether-common", version.ref = "aetherLib" }
+aether-loop = { module = "com.aether:aether-loop", version.ref = "aetherLib" }
 aether-runtime = { module = "com.aether:aether-runtime", version.ref = "aetherLib" }
 aether-database = { module = "com.aether:aether-database", version.ref = "aetherLib" }
 aether-command = { module = "com.aether:aether-command", version.ref = "aetherLib" }

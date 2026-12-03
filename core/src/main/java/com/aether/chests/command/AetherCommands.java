@@ -39,15 +39,26 @@ public final class AetherCommands {
     }
 
     public void register(AetherCommandRegistrar registrar) {
-        var root = Commands.literal("aetherchests")
-                .requires(CommandHelpers.permission("aetherchests.admin"))
+        var cmdCfg = plugin.getPluginConfig().commands();
+        var root = Commands.literal(cmdCfg.primary())
+                .requires(src -> {
+                    CommandSender s = src.getSender();
+                    return s.hasPermission("aetherchests.admin")
+                            || s.hasPermission("aetherchests.give")
+                            || s.hasPermission("aetherchests.info")
+                            || s.hasPermission("aetherchests.list")
+                            || s.hasPermission("aetherchests.reload")
+                            || s.hasPermission("aetherchests.save")
+                            || s.hasPermission("aetherchests.status")
+                            || s.hasPermission("aetherchests.notify");
+                })
                 .then(Commands.literal("give")
                         .requires(CommandHelpers.permission("aetherchests.give"))
                         .then(Commands.argument("target", ArgumentTypes.player())
                                 .then(Commands.argument("chest", StringArgumentType.word())
                                         .suggests((ctx, builder) -> CommandHelpers.suggestMatching(plugin.getPluginConfig().allProfiles().stream().map(ChestProfile::id).toList(), builder))
-                                        .executes(ctx -> executeGive(ctx, 1))
-                                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, 2304))
+                                        .executes(ctx -> executeGive(ctx, -1))
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, cmdCfg.maxGiveAmount()))
                                                 .executes(ctx -> executeGive(ctx, IntegerArgumentType.getInteger(ctx, "amount")))))))
                 .then(Commands.literal("info")
                         .requires(CommandHelpers.permission("aetherchests.info"))
@@ -64,26 +75,55 @@ public final class AetherCommands {
                         .requires(CommandHelpers.permission("aetherchests.save"))
                         .executes(this::executeSave))
                 .then(Commands.literal("status")
-                        .requires(CommandHelpers.permission("aetherchests.admin"))
-                        .executes(this::executeStatus));
+                        .requires(src -> src.getSender().hasPermission("aetherchests.status")
+                                || src.getSender().hasPermission("aetherchests.admin"))
+                        .executes(this::executeStatus))
+                .then(Commands.literal("notify")
+                        .requires(src -> src.getSender() instanceof Player
+                                && (src.getSender().hasPermission("aetherchests.notify")
+                                        || src.getSender().hasPermission("aetherchests.admin")))
+                        .executes(this::executeNotify));
 
-        registrar.register(root, "AetherChests 管理命令", List.of("ac"));
+        registrar.register(root, cmdCfg.description(), cmdCfg.aliases());
+    }
+
+    private int executeNotify(CommandContext<CommandSourceStack> ctx) {
+        if (!(ctx.getSource().getSender() instanceof Player player)) {
+            return Command.SINGLE_SUCCESS;
+        }
+        boolean enabled = plugin.getSellNotifierService().toggleNotify(player.getUniqueId());
+        plugin.getMessageService().send(player, enabled ? "notify.enabled" : "notify.disabled");
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private String localizedChestType(CommandSender sender, ChestType type) {
+        String key = switch (type) {
+            case CHEST -> "chest.type-chest";
+            case STORAGE_UNIT -> "chest.type-storage-unit";
+            case LINKED_CHEST -> "chest.type-linked-chest";
+        };
+        return rawFor(sender, key, type.name());
     }
 
 
     private int executeStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSender sender = ctx.getSource().getSender();
-        String nms = plugin.getNmsBridge() != null ? plugin.getNmsBridge().getClass().getSimpleName() : "none";
-        sender.sendMessage(plugin.getMessageService().deserialize(
-                "<dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests 运行状态</gradient> <dark_gray>──────"
-        ));
-        sender.sendMessage(plugin.getMessageService().deserialize(
-                "<gray>活跃箱子: <aqua>" + plugin.getChestManager().getActiveChests().size()
-                        + "</aqua> <dark_gray>| <gray>箱子模板: <yellow>" + plugin.getPluginConfig().allProfiles().size()
-                        + "</yellow> <dark_gray>| <gray>数据库: <white>" + plugin.getPluginConfig().main().database().type()
-                        + "</white> <dark_gray>| <gray>NMS: <green>" + nms + "</green>"
-        ));
+        String nms = plugin.getNmsBridge() != null
+                ? plugin.getNmsBridge().getClass().getSimpleName()
+                : rawFor(sender, "common.none", "none");
+        plugin.getMessageService().send(sender, "status.header");
+        plugin.getMessageService().send(sender, "status.line",
+                Placeholder.unparsed("active", String.valueOf(plugin.getChestManager().getActiveChests().size())),
+                Placeholder.unparsed("profiles", String.valueOf(plugin.getPluginConfig().allProfiles().size())),
+                Placeholder.unparsed("database", plugin.getPluginConfig().main().database().type()),
+                Placeholder.unparsed("nms", nms));
         return Command.SINGLE_SUCCESS;
+    }
+
+    private String rawFor(CommandSender sender, String key, String fallback) {
+        java.util.Locale loc = sender instanceof Player p ? p.locale() : plugin.getMessageService().defaultLocale();
+        String val = plugin.getMessageService().raw(loc, key);
+        return val.isEmpty() ? fallback : val;
     }
 
     private int executeGive(CommandContext<CommandSourceStack> ctx, int amount) throws CommandSyntaxException {
@@ -101,7 +141,10 @@ public final class AetherCommands {
             return Command.SINGLE_SUCCESS;
         }
 
-        ItemStack item = plugin.getChestManager().createChestItem(profile, amount);
+        int effectiveAmount = amount > 0
+                ? Math.min(amount, plugin.getPluginConfig().commands().maxGiveAmount())
+                : Math.min(profile.carrier().defaultItemAmount(), plugin.getPluginConfig().commands().maxGiveAmount());
+        ItemStack item = plugin.getChestManager().createChestItem(profile, effectiveAmount);
         plugin.getScheduler().runHereOrForEntity(target, () -> ItemUtil.dropOrCollect(
                 target,
                 List.of(item),
@@ -112,7 +155,7 @@ public final class AetherCommands {
 
         TagResolver placeholders = TagResolver.builder()
                 .resolver(Placeholder.unparsed("player", target.getName()))
-                .resolver(Placeholder.unparsed("amount", String.valueOf(amount)))
+                .resolver(Placeholder.unparsed("amount", String.valueOf(effectiveAmount)))
                 .resolver(Placeholder.component("name", profile.displayName()))
                 .build();
         plugin.getMessageService().send(sender, "chest.give-sender", placeholders);
@@ -130,43 +173,51 @@ public final class AetherCommands {
         }
 
         plugin.getMessageService().send(sender, "info.header", Placeholder.unparsed("id", profile.id()));
-        sendInfoLine(sender, "类型 (type)", profile.chestType().name());
+        String enabledLbl = rawFor(sender, "common.enabled", "Enabled");
+        String disabledLbl = rawFor(sender, "common.disabled", "Disabled");
+        String inheritLbl = rawFor(sender, "info.value-inherit-parent", "Inherit parent");
+        sendInfoLine(sender, rawFor(sender, "info.label-type", "Type"), localizedChestType(sender, profile.chestType()));
         String handDesc = profile.carrier().craftEngineItemId() != null
                 ? "CE:" + profile.carrier().craftEngineItemId()
                 : profile.carrier().itemMaterial().name();
         String blockDesc = profile.carrier().craftEngineBlockId() != null
                 ? "CE:" + profile.carrier().craftEngineBlockId()
                 : profile.carrier().blockMaterial().name();
-        sendInfoLine(sender, "手持物品", handDesc);
+        sendInfoLine(sender, rawFor(sender, "info.label-hand-item", "Hand Item"), handDesc);
         if (profile.chestType() == ChestType.LINKED_CHEST) {
-            sendInfoLine(sender, "绑定手持继承父箱", String.valueOf(profile.carrier().inheritParentItem()));
-            sendInfoLine(sender, "放置外观覆盖父箱", profile.carrier().overrideParentBlock() ? blockDesc : "继承父箱");
-            sendInfoLine(sender, "粒子效果覆盖父箱", profile.visuals().overrideParentParticles()
-                    ? "开启 (常驻 " + profile.visuals().idleParticles().size() + ")" : "继承父箱");
+            sendInfoLine(sender, rawFor(sender, "info.label-inherit-parent-item", "Inherit Parent Item"),
+                    profile.carrier().inheritParentItem() ? enabledLbl : disabledLbl);
+            sendInfoLine(sender, rawFor(sender, "info.label-override-parent-block", "Block Appearance"),
+                    profile.carrier().overrideParentBlock() ? blockDesc : inheritLbl);
+            sendInfoLine(sender, rawFor(sender, "info.label-override-parent-particles", "Particles"),
+                    profile.visuals().overrideParentParticles()
+                            ? enabledLbl + " (" + profile.visuals().idleParticles().size() + ")" : inheritLbl);
             plugin.getMessageService().send(sender, "info.footer");
             return Command.SINGLE_SUCCESS;
         }
-        sendInfoLine(sender, "放置方块", blockDesc);
-        sendInfoLine(sender, "容量槽位", String.valueOf(profile.storage().defaultSize()));
+        sendInfoLine(sender, rawFor(sender, "info.label-block", "Placed Block"), blockDesc);
+        sendInfoLine(sender, rawFor(sender, "info.label-slots", "Slots"), String.valueOf(profile.storage().defaultSize()));
         ChestProfile.SuctionSpec suction = profile.suction();
         String suctionDesc;
         if (!suction.enabled()) {
-            suctionDesc = "关闭";
+            suctionDesc = disabledLbl;
         } else if (suction.chunk()) {
-            suctionDesc = "整区块 (Y±" + suction.rangeY() + ")";
+            suctionDesc = rawFor(sender, "info.value-suction-chunk", "Chunk") + " (Y±" + suction.rangeY() + ")";
         } else if (suction.rangeX() == suction.rangeY()
                 && suction.rangeY() == suction.rangeZ()) {
-            suctionDesc = "半径 " + suction.rangeX();
+            suctionDesc = rawFor(sender, "info.value-suction-radius", "Radius") + " " + suction.rangeX();
         } else {
             suctionDesc = "X±" + suction.rangeX()
                     + " Y±" + suction.rangeY()
                     + " Z±" + suction.rangeZ();
         }
-        sendInfoLine(sender, "自动吸取", suctionDesc);
-        sendInfoLine(sender, "粒子特效数量", String.valueOf(profile.visuals().idleParticles().size()));
-        sendInfoLine(sender, "全息显示", profile.visuals().hologram().enabled() ? "开启" : "关闭");
-        sendInfoLine(sender, "售卖模式 (接口)", profile.sell().enabled() ? "开启 (x" + profile.sell().multiplier() + ")" : "关闭");
-        sendInfoLine(sender, "破坏自动拾取", String.valueOf(profile.interaction().autoCollect()));
+        sendInfoLine(sender, rawFor(sender, "info.label-suction", "Auto-Suction"), suctionDesc);
+        sendInfoLine(sender, rawFor(sender, "info.label-particles", "Idle Particles"), String.valueOf(profile.visuals().idleParticles().size()));
+        sendInfoLine(sender, rawFor(sender, "info.label-hologram", "Hologram"), profile.visuals().hologram().enabled() ? enabledLbl : disabledLbl);
+        sendInfoLine(sender, rawFor(sender, "info.label-sell", "Auto-Sell"),
+                profile.sell().enabled() ? enabledLbl + " (x" + profile.sell().multiplier() + ")" : disabledLbl);
+        sendInfoLine(sender, rawFor(sender, "info.label-auto-collect", "Auto-Collect"),
+                profile.interaction().autoCollect() ? enabledLbl : disabledLbl);
         plugin.getMessageService().send(sender, "info.footer");
         return Command.SINGLE_SUCCESS;
     }
@@ -184,7 +235,7 @@ public final class AetherCommands {
         for (ChestProfile profile : profiles) {
             plugin.getMessageService().send(sender, "list.entry",
                     Placeholder.unparsed("id", profile.id()),
-                    Placeholder.unparsed("type", profile.chestType().name()),
+                    Placeholder.unparsed("type", localizedChestType(sender, profile.chestType())),
                     Placeholder.component("display", profile.displayName()));
         }
         return Command.SINGLE_SUCCESS;
@@ -207,6 +258,7 @@ public final class AetherCommands {
         }
 
         plugin.refreshConfiguredStackerProvider();
+        plugin.getProtectionService().refreshConfig();
         plugin.getChestManager().reloadProfiles();
         plugin.getChestManager().startAutoSaveTask();
         plugin.getSellNotifierService().start();
@@ -215,13 +267,11 @@ public final class AetherCommands {
                 && plugin.getCarrierBridge().isAvailable() != plugin.getPluginConfig().craftEngine().enabled()) {
             plugin.getLogger().warning("craftengine.enabled in config.yml changed; please restart the server for CraftEngine registration to take effect.");
             if (sender instanceof Player) {
-                sender.sendMessage(plugin.getMessageService().deserialize(
-                        "<yellow>[AetherChests] 检测到 craftengine.enabled 配置变更，需重启服务器后才能重新注册或关闭 CraftEngine 联动。"));
+                plugin.getMessageService().send(sender, "common.craftengine-restart-required");
             }
         }
         if (!msgResult.success() || !cfgReport.success()) {
-            sender.sendMessage(plugin.getMessageService().deserialize(
-                    "<prefix><yellow>部分配置存在错误，已自动回滚保留先前有效快照，请根据诊断提示修复后重试。"));
+            plugin.getMessageService().send(sender, "common.reload-partial-failure");
         } else {
             plugin.getMessageService().send(sender, "common.reload-success");
         }

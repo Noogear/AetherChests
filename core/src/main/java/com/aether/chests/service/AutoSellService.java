@@ -9,12 +9,18 @@ import com.aether.chests.api.sell.SellChestEvent;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.RegularAetherChest;
 import com.aether.chests.platform.PageContainer;
+import com.aether.hook.permission.PermissionLimitResolver;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import com.aether.chests.platform.SlotItemSnapshot;
 import com.aether.chests.util.ItemUtil;
 import com.aether.hook.economy.VaultEconomyBridge;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -30,6 +36,7 @@ public final class AutoSellService {
     private final AetherChestsPlugin plugin;
     private final VaultEconomyBridge vaultEconomy = new VaultEconomyBridge();
     private final AutoCloseable vaultBinding;
+    private final PermissionLimitResolver sellMultiplierResolver = new PermissionLimitResolver(null, 3_000L);
 
     private volatile PriceProvider priceProvider;
     private volatile EconomyDepositProvider depositProvider;
@@ -39,7 +46,7 @@ public final class AutoSellService {
         this.vaultBinding = vaultEconomy.bindDynamic(plugin, plugin.getSLF4JLogger());
         this.priceProvider = createDefaultPriceProvider();
         this.depositProvider = (owner, method, amount) -> {
-            if (amount == null || amount.signum() <= 0 || !vaultEconomy.isAvailable()) {
+            if (amount == null || amount.signum() <= 0 || !plugin.getPluginConfig().hooks().vaultEnabled() || !vaultEconomy.isAvailable()) {
                 return false;
             }
             if (method != null && !method.isBlank()
@@ -91,7 +98,30 @@ public final class AutoSellService {
         }
 
         OfflinePlayer owner = Bukkit.getOfflinePlayer(backing.getPlacer());
+        if (sell.onlineOnly() && !owner.isOnline()) {
+            backing.endAutoSell();
+            return;
+        }
         String sellCommand = plugin.getPluginConfig().settings().sellCommand();
+        String profileCommand = sell.command();
+        String activeCommand = (profileCommand != null && !profileCommand.isBlank()) ? profileCommand : sellCommand;
+        double effectiveMultiplier = sell.multiplier();
+        Player onlineOwner = owner.getPlayer();
+        if (onlineOwner != null && owner.isOnline()) {
+            double permMult = sellMultiplierResolver.resolveMaxDoubleLimit(
+                    onlineOwner,
+                    "aetherchests",
+                    "aetherchests.sell.multiplier.bypass",
+                    "aetherchests.sell.multiplier.",
+                    null,
+                    1.0
+            );
+            if (permMult > 0.0) {
+                effectiveMultiplier *= permMult;
+            }
+        } else {
+            effectiveMultiplier *= sell.offlineMultiplier();
+        }
 
         List<SlotItemSnapshot> candidates = collectSellCandidates(regular);
         if (candidates.isEmpty()) {
@@ -104,6 +134,9 @@ public final class AutoSellService {
             for (int i = 0, len = candidates.size(); i < len; i++) {
                 SlotItemSnapshot entry = candidates.get(i);
                 ItemStack stack = entry.stack();
+                if (!isSellCandidateAllowed(sell, stack)) {
+                    continue;
+                }
 
                 Optional<PriceProvider.SaleQuote> quoteOpt = priceProvider.quoteSell(owner, stack);
                 if (quoteOpt.isEmpty()) {
@@ -118,7 +151,7 @@ public final class AutoSellService {
                         backing,
                         stack.clone(),
                         quote.totalPrice(),
-                        sell.multiplier(),
+                        effectiveMultiplier,
                         quote.consumedAmount()
                 );
                 Bukkit.getPluginManager().callEvent(event);
@@ -137,16 +170,27 @@ public final class AutoSellService {
                     continue;
                 }
 
-                boolean deposited = depositProvider.deposit(owner, sell.depositMethod(), finalPrice);
-                if (!deposited && !sellCommand.isBlank()) {
+                boolean explicitCommand = "COMMAND".equalsIgnoreCase(sell.depositMethod());
+                boolean preferCmd = explicitCommand
+                        || (plugin.getPluginConfig().hooks().preferSellCommand() && !activeCommand.isBlank());
+                boolean deposited = !preferCmd && depositProvider.deposit(owner, sell.depositMethod(), finalPrice);
+                if (!deposited && !activeCommand.isBlank()) {
                     String storedName = backing.getPlacerName();
                     String playerName = owner.getName() != null
                             ? owner.getName()
                             : (storedName != null && !storedName.isBlank() ? storedName : owner.getUniqueId().toString());
                     String priceStr = finalPrice.stripTrailingZeros().toPlainString();
-                    String command = sellCommand
+                    String command = activeCommand
                             .replace("{player-name}", playerName)
-                            .replace("{price}", priceStr);
+                            .replace("{player-uuid}", owner.getUniqueId().toString())
+                            .replace("{price}", priceStr)
+                            .replace("{item}", stack.getType().name())
+                            .replace("{amount}", String.valueOf(consumed))
+                            .replace("{chest-id}", profile.id())
+                            .replace("{world}", backing.getPosition().world())
+                            .replace("{x}", String.valueOf(backing.getPosition().x()))
+                            .replace("{y}", String.valueOf(backing.getPosition().y()))
+                            .replace("{z}", String.valueOf(backing.getPosition().z()));
                     plugin.getScheduler().runGlobal(() ->
                             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
                     deposited = true;
@@ -155,6 +199,13 @@ public final class AutoSellService {
                 if (deposited) {
                     plugin.getSellNotifierService().recordSale(backing.getPlacer(), stack, consumed, finalPrice);
                     backing.recordRecentSale(consumed, finalPrice);
+                    var sellSound = plugin.getPluginConfig().sounds().autoSell();
+                    if (!sellSound.isSilent()) {
+                        var loc = backing.getPosition().toLocation();
+                        if (loc != null && loc.getWorld() != null && loc.isChunkLoaded()) {
+                            sellSound.playAt(loc.getWorld(), loc.clone().add(0.5, 0.5, 0.5));
+                        }
+                    }
                 } else {
                     ItemStack rollback = stack.clone();
                     rollback.setAmount(consumed);
@@ -179,12 +230,54 @@ public final class AutoSellService {
         return result;
     }
 
+    public static boolean isSellCandidateAllowed(ChestProfile.SellSpec sell, ItemStack stack) {
+        if (sell == null || ItemUtil.isEmpty(stack)) {
+            return false;
+        }
+        if (!sell.whitelist().isEmpty() && !sell.whitelist().matches(stack)) {
+            return false;
+        }
+        if (!sell.blacklist().isEmpty() && sell.blacklist().matches(stack)) {
+            return false;
+        }
+        if (stack.hasItemMeta()) {
+            ItemMeta meta = stack.getItemMeta();
+            if (meta != null) {
+                if (sell.skipNamedItems() && (meta.hasCustomName() || meta.hasItemName())) {
+                    return false;
+                }
+                if (sell.skipEnchantedItems()
+                        && (meta.hasEnchants() || (meta instanceof EnchantmentStorageMeta storageMeta && storageMeta.hasStoredEnchants()))) {
+                    return false;
+                }
+                if (sell.skipLoreItems() && meta.hasLore()) {
+                    return false;
+                }
+                if (sell.skipCustomItems() && hasCustomItemData(meta)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasCustomItemData(ItemMeta meta) {
+        if (meta.hasItemModel() || !meta.getPersistentDataContainer().getKeys().isEmpty()) {
+            return true;
+        }
+        var cmd = meta.getCustomModelDataComponent();
+        return !cmd.getFloats().isEmpty()
+                || !cmd.getFlags().isEmpty()
+                || !cmd.getStrings().isEmpty()
+                || !cmd.getColors().isEmpty();
+    }
+
     private PriceProvider createDefaultPriceProvider() {
         return (owner, itemStack) -> {
             if (ItemUtil.isEmpty(itemStack)) {
                 return Optional.empty();
             }
-            BigDecimal unitPrice = plugin.getPluginConfig().defaultUnitPrice(itemStack.getType());
+            BigDecimal unitPrice = plugin.getPluginConfig().defaultUnitPrice(itemStack);
             if (unitPrice == null || unitPrice.signum() <= 0) {
                 return Optional.empty();
             }

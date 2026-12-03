@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.aether.config.yaml)
     implementation(libs.aether.config.paper)
     implementation(libs.aether.common)
+    implementation(libs.aether.loop)
     implementation(libs.aether.database)
     implementation(libs.aether.command)
     implementation(libs.aether.item)

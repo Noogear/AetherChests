@@ -9,7 +9,7 @@ import com.aether.chests.chest.StorageUnitChest;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.platform.SuctionWorkspaceHandle;
 import com.aether.chests.service.SuctionService;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -49,8 +49,8 @@ public final class NativeSuctionExecutor {
     private static final Comparator<BatchChestEntry> BY_MIN_Y =
             (a, b) -> Double.compare(a.bounds.minY(), b.bounds.minY());
     private static final Comparator<AbstractAetherChest> BY_BLOCK_POS = (a, b) -> {
-        BlockPosKey pa = a.getPosition();
-        BlockPosKey pb = b.getPosition();
+        BlockPos pa = a.getPosition();
+        BlockPos pb = b.getPosition();
         int cmp = Integer.compare(pa.y(), pb.y());
         if (cmp != 0) return cmp;
         cmp = Integer.compare(pa.x(), pb.x());
@@ -104,18 +104,25 @@ public final class NativeSuctionExecutor {
         double centerZ;
         boolean hasFilters;
         boolean exhausted;
+        int absorbedThisCycle;
+        int minItemAgeTicks;
+        int maxItemsPerCycle;
         @Nullable ReferenceOpenHashSet<Item> rejectedVanillaItems;
 
         void set(AbstractAetherChest chest, SuctionBounds bounds, ChestProfile profile) {
             this.chest = chest;
             this.bounds = bounds;
             this.profile = profile;
-            BlockPosKey pos = chest.getPosition();
+            BlockPos pos = chest.getPosition();
             this.centerX = pos.x() + 0.5;
             this.centerY = pos.y() + 0.5;
             this.centerZ = pos.z() + 0.5;
-            this.hasFilters = SuctionService.hasItemFilters(profile.suction());
+            ChestProfile.SuctionSpec suction = profile.suction();
+            this.hasFilters = SuctionService.hasItemFilters(suction);
             this.exhausted = false;
+            this.absorbedThisCycle = 0;
+            this.minItemAgeTicks = Math.max(0, suction.minItemAgeTicks());
+            this.maxItemsPerCycle = Math.max(0, suction.maxItemsPerCycle());
             if (this.rejectedVanillaItems != null && !this.rejectedVanillaItems.isEmpty()) {
                 this.rejectedVanillaItems.clear();
             }
@@ -153,6 +160,9 @@ public final class NativeSuctionExecutor {
             this.profile = null;
             this.hasFilters = false;
             this.exhausted = false;
+            this.absorbedThisCycle = 0;
+            this.minItemAgeTicks = 0;
+            this.maxItemsPerCycle = 0;
             if (this.rejectedVanillaItems != null && !this.rejectedVanillaItems.isEmpty()) {
                 this.rejectedVanillaItems.clear();
             }
@@ -388,7 +398,7 @@ public final class NativeSuctionExecutor {
     ) {
         AABB unionAabb = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         int maxPickupDelay = plugin.getPluginConfig().settings().maxPickupDelay();
-        BlockPosKey anchorPos = work.activeEntries.get(bandStart).chest.getPosition();
+        BlockPos anchorPos = work.activeEntries.get(bandStart).chest.getPosition();
         int ownChunkX = anchorPos.x() >> 4;
         int ownChunkZ = anchorPos.z() >> 4;
         List<ItemEntity> candidates = serverLevel.getEntitiesOfClass(
@@ -619,6 +629,16 @@ public final class NativeSuctionExecutor {
             boolean useNmsFastPath,
             boolean isGeneral
     ) {
+        if (entry.exhausted) {
+            return;
+        }
+        if (entry.minItemAgeTicks > 0 && entity.tickCount < entry.minItemAgeTicks) {
+            return;
+        }
+        if (entry.maxItemsPerCycle > 0 && entry.absorbedThisCycle >= entry.maxItemsPerCycle) {
+            markEntryExhausted(work, entry, isGeneral);
+            return;
+        }
         if (entry.hasFilters) {
             Material mat = work.currentEntityMaterial;
             if (mat == null) {
@@ -643,9 +663,19 @@ public final class NativeSuctionExecutor {
                 && !storage.canAcceptNativeItem(nmsStack, 1)) {
             return;
         }
-        boolean absorbed = absorbMatchedEntityPrechecked(chest, world, entity, nmsStack, ex, ey, ez, useNmsFastPath);
-        if (absorbed) {
+        int maxToAbsorb = entry.maxItemsPerCycle > 0
+                ? Math.max(0, entry.maxItemsPerCycle - entry.absorbedThisCycle)
+                : Integer.MAX_VALUE;
+        int absorbedCount = absorbMatchedEntityPrecheckedCount(
+                chest, world, entity, nmsStack, ex, ey, ez, useNmsFastPath, maxToAbsorb
+        );
+        if (absorbedCount > 0) {
+            entry.absorbedThisCycle += absorbedCount;
             work.bandMatchedAny = true;
+            if (entry.maxItemsPerCycle > 0 && entry.absorbedThisCycle >= entry.maxItemsPerCycle) {
+                markEntryExhausted(work, entry, isGeneral);
+                return;
+            }
         } else if (chest.resolveBackingChest() instanceof RegularAetherChest
                 && nmsStack.getComponentsPatch().isEmpty()) {
             entry.markVanillaItemRejected(nmsStack.getItem());
@@ -695,7 +725,7 @@ public final class NativeSuctionExecutor {
         int maxPickupDelay = plugin.getPluginConfig().settings().maxPickupDelay();
         boolean hasFilters = SuctionService.hasItemFilters(suction);
         boolean useNmsFastPath = plugin.isDefaultStackerProvider();
-        BlockPosKey chestPos = chest.getPosition();
+        BlockPos chestPos = chest.getPosition();
         int ownChunkX = chestPos.x() >> 4;
         int ownChunkZ = chestPos.z() >> 4;
 
@@ -709,20 +739,32 @@ public final class NativeSuctionExecutor {
             return false;
         }
 
+        int minItemAgeTicks = Math.max(0, suction.minItemAgeTicks());
+        int maxItemsPerCycle = Math.max(0, suction.maxItemsPerCycle());
+        int absorbedThisCycle = 0;
         boolean absorbedAny = false;
         for (int i = 0, len = entities.size(); i < len; i++) {
             if (chest.isRemoved() || SuctionService.isContainerFull(chest)) {
+                break;
+            }
+            if (maxItemsPerCycle > 0 && absorbedThisCycle >= maxItemsPerCycle) {
                 break;
             }
             ItemEntity entity = entities.get(i);
             if (!entity.isAlive() || entity.isRemoved()) {
                 continue;
             }
+            if (minItemAgeTicks > 0 && entity.tickCount < minItemAgeTicks) {
+                continue;
+            }
             ItemStack nmsStack = entity.getItem();
             if (nmsStack.isEmpty()) {
                 continue;
             }
-            if (absorbMatchedEntityPrechecked(
+            int maxToAbsorb = maxItemsPerCycle > 0
+                    ? Math.max(0, maxItemsPerCycle - absorbedThisCycle)
+                    : Integer.MAX_VALUE;
+            int absorbed = absorbMatchedEntityPrecheckedCount(
                     chest,
                     world,
                     entity,
@@ -730,15 +772,18 @@ public final class NativeSuctionExecutor {
                     entity.getX(),
                     entity.getY(),
                     entity.getZ(),
-                    useNmsFastPath
-            )) {
+                    useNmsFastPath,
+                    maxToAbsorb
+            );
+            if (absorbed > 0) {
                 absorbedAny = true;
+                absorbedThisCycle += absorbed;
             }
         }
         return absorbedAny;
     }
 
-    private boolean absorbMatchedEntityPrechecked(
+    private int absorbMatchedEntityPrecheckedCount(
             AbstractAetherChest chest,
             World world,
             ItemEntity entity,
@@ -746,18 +791,20 @@ public final class NativeSuctionExecutor {
             double ex,
             double ey,
             double ez,
-            boolean useNmsFastPath
+            boolean useNmsFastPath,
+            int maxToAbsorb
     ) {
         if (useNmsFastPath) {
-            int nativeResult = tryAbsorbNmsPrechecked(chest, world, entity, nmsStack, ex, ey, ez);
+            int nativeResult = tryAbsorbNmsPrechecked(chest, world, entity, nmsStack, ex, ey, ez, maxToAbsorb);
             if (nativeResult >= 0) {
-                return nativeResult > 0;
+                return nativeResult;
             }
         }
         if (entity.getBukkitEntity() instanceof org.bukkit.entity.Item bukkitItem) {
             org.bukkit.inventory.ItemStack rawStack = bukkitItem.getItemStack();
             if (!com.aether.chests.util.ItemUtil.isEmpty(rawStack)) {
-                return plugin.getSuctionService().tryAbsorbBukkitPrechecked(
+                int before = rawStack.getAmount();
+                if (plugin.getSuctionService().tryAbsorbBukkitPrechecked(
                         chest,
                         world,
                         bukkitItem,
@@ -765,10 +812,15 @@ public final class NativeSuctionExecutor {
                         ex,
                         ey,
                         ez
-                );
+                )) {
+                    int after = bukkitItem.isValid() && !bukkitItem.isDead()
+                            ? bukkitItem.getItemStack().getAmount()
+                            : 0;
+                    return Math.max(1, before - after);
+                }
             }
         }
-        return false;
+        return 0;
     }
 
     /**
@@ -781,15 +833,20 @@ public final class NativeSuctionExecutor {
             ItemStack nmsStack,
             double ex,
             double ey,
-            double ez
+            double ez,
+            int maxToAbsorb
     ) {
         int totalAmount = nmsStack.getCount();
+        int requestAmount = maxToAbsorb > 0 ? Math.min(totalAmount, maxToAbsorb) : totalAmount;
+        if (requestAmount <= 0) {
+            return 0;
+        }
         AbstractAetherChest target = chest.resolveBackingChest();
         int absorbed;
         if (target instanceof StorageUnitChest storage) {
-            absorbed = storage.tryDepositNative(nmsStack, totalAmount);
+            absorbed = storage.tryDepositNative(nmsStack, requestAmount);
         } else if (target instanceof RegularAetherChest regular) {
-            absorbed = regular.tryAddNativeSingle(nmsStack, totalAmount);
+            absorbed = regular.tryAddNativeSingle(nmsStack, requestAmount);
         } else {
             return -1;
         }
@@ -800,7 +857,7 @@ public final class NativeSuctionExecutor {
 
         int remaining = totalAmount - absorbed;
         if (remaining <= 0) {
-            SuctionService.spawnSuctionParticle(world, ex, ey, ez);
+            plugin.getSuctionService().spawnConfiguredSuctionParticle(world, ex, ey, ez);
             discardEntityAsPlugin(entity);
         } else {
             entity.setItem(nmsStack.copyWithCount(remaining));

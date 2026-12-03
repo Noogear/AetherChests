@@ -2,14 +2,17 @@ package com.aether.chests.config;
 
 import com.aether.config.annotation.Comment;
 import com.aether.config.annotation.Header;
+import com.aether.item.CustomItemRegistry;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMaps;
 import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.Map;
 
 /**
@@ -38,13 +41,41 @@ public record PricesConfig(
         return material == null ? null : prices.unitPrices().get(material);
     }
 
+    public @Nullable BigDecimal unitPrice(@Nullable ItemStack itemStack) {
+        if (itemStack == null || itemStack.getType().isAir()) {
+            return null;
+        }
+        Map<String, BigDecimal> custom = prices.customUnitPrices();
+        if (!custom.isEmpty()) {
+            for (Map.Entry<String, BigDecimal> entry : custom.entrySet()) {
+                if (CustomItemRegistry.matches(itemStack, entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return unitPrice(itemStack.getType());
+    }
+
     public record PriceTable(
             Reference2DoubleMap<Material> doublePrices,
-            Reference2ObjectMap<Material, BigDecimal> unitPrices
+            Reference2ObjectMap<Material, BigDecimal> unitPrices,
+            Map<String, BigDecimal> customUnitPrices
     ) {
+        public PriceTable(
+                Reference2DoubleMap<Material> doublePrices,
+                Reference2ObjectMap<Material, BigDecimal> unitPrices
+        ) {
+            this(doublePrices, unitPrices, Collections.emptyMap());
+        }
+
+        public PriceTable {
+            customUnitPrices = customUnitPrices == null ? Collections.emptyMap() : Collections.unmodifiableMap(customUnitPrices);
+        }
+
         public static final PriceTable EMPTY = new PriceTable(
                 Reference2DoubleMaps.emptyMap(),
-                Reference2ObjectMaps.emptyMap()
+                Reference2ObjectMaps.emptyMap(),
+                Collections.emptyMap()
         );
     }
 }

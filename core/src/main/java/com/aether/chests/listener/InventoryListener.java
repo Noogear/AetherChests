@@ -53,11 +53,46 @@ public final class InventoryListener implements Listener {
         }
 
         Player player = event.getPlayer();
+        if (!hasOpenPermission(player, chest)) {
+            event.setCancelled(true);
+            plugin.getMessageService().send(player, "common.no-permission");
+            return;
+        }
         chest.refreshOwnerChain(player);
 
         // Ensure our custom ChestBlockEntity is active before vanilla ChestBlock#useWithoutItem opens it.
         plugin.getNmsBridge().injectBlockEntity(chest);
         chest.startTickTaskIfNeeded();
+    }
+
+    private static boolean hasUsePermission(Player player, AbstractAetherChest chest) {
+        String ownUse = chest.getProfile().interaction().usePermission();
+        if (ownUse != null && !ownUse.isEmpty() && !player.hasPermission(ownUse)) {
+            return false;
+        }
+        AbstractAetherChest backing = chest.resolveBackingChest();
+        if (backing != null && backing != chest) {
+            String backingUse = backing.getProfile().interaction().usePermission();
+            if (backingUse != null && !backingUse.isEmpty() && !player.hasPermission(backingUse)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasOpenPermission(Player player, AbstractAetherChest chest) {
+        String ownPerm = chest.getProfile().interaction().openPermission();
+        if (ownPerm != null && !ownPerm.isEmpty() && !player.hasPermission(ownPerm)) {
+            return false;
+        }
+        AbstractAetherChest backing = chest.resolveBackingChest();
+        if (backing != null && backing != chest) {
+            String backingPerm = backing.getProfile().interaction().openPermission();
+            if (backingPerm != null && !backingPerm.isEmpty() && !player.hasPermission(backingPerm)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -90,6 +125,11 @@ public final class InventoryListener implements Listener {
             return;
         }
         AbstractAetherChest chest = holder.getChest();
+        if (event.getWhoClicked() instanceof Player player && !hasUsePermission(player, chest)) {
+            event.setCancelled(true);
+            plugin.getMessageService().send(player, "common.no-permission");
+            return;
+        }
         chest.handleInventoryClick(event);
         if (!event.isCancelled()) {
             chest.invalidateCapacityCache();
@@ -103,11 +143,32 @@ public final class InventoryListener implements Listener {
             return;
         }
         AbstractAetherChest chest = holder.getChest();
+        if (event.getWhoClicked() instanceof Player player && !hasUsePermission(player, chest)) {
+            event.setCancelled(true);
+            return;
+        }
         if (chest.resolveBackingChest() instanceof StorageUnitChest) {
             for (int rawSlot : event.getRawSlots()) {
                 if (rawSlot < StorageUnitChest.GUI_SIZE) {
                     event.setCancelled(true);
                     return;
+                }
+            }
+        } else {
+            int topSize = top.getSize();
+            int pageIdx = chest.getPageIndex(top);
+            if (pageIdx >= 0) {
+                var pageContainer = chest.resolveBackingChest().getPageContainer(pageIdx);
+                if (pageContainer != null) {
+                    int usable = pageContainer.getUsableSize();
+                    if (usable < topSize) {
+                        for (int rawSlot : event.getRawSlots()) {
+                            if (rawSlot >= usable && rawSlot < topSize) {
+                                event.setCancelled(true);
+                                return;
+                            }
+                        }
+                    }
                 }
             }
         }

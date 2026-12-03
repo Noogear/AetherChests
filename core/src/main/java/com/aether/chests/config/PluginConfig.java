@@ -2,7 +2,7 @@ package com.aether.chests.config;
 
 import com.aether.config.paper.MessageBundle;
 
-import com.aether.config.common.DatabaseConfigSection;
+import com.aether.database.DatabaseConfig;
 
 import com.aether.config.core.AetherDataLayout;
 
@@ -23,11 +23,16 @@ import com.aether.config.yaml.YamlFormat;
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
+import com.aether.common.format.NumberFormatConfig;
+import com.aether.common.format.NumberFormatUtil;
+import com.aether.common.format.NumberFormatter;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
@@ -76,6 +81,7 @@ public final class PluginConfig {
 
     private volatile ConfigDiagnostics lastDiagnostics;
     private volatile ProfileIndex profileIndex = ProfileIndex.EMPTY;
+    private volatile NumberFormatter numberFormatter;
 
     public PluginConfig(
             ConfigManager configManager,
@@ -138,6 +144,7 @@ public final class PluginConfig {
         startup.addAll(chestsDirectory.diagnostics());
 
         this.profileIndex = buildProfileIndex(chestsDirectory.all(), startup);
+        this.numberFormatter = NumberFormatter.of(mainHandle.get().numberFormat());
         this.lastDiagnostics = startup;
         diagnosticConsumer.accept(startup);
         infoSink.accept("Loaded " + profileIndex.byId().size() + " chest profile(s) via aether-config.");
@@ -199,6 +206,9 @@ public final class PluginConfig {
         combined.addAll(pricesRes.diagnostics());
         combined.addAll(chestsRes.diagnostics());
 
+        if (mainRes.changed()) {
+            this.numberFormatter = NumberFormatter.of(mainHandle.get().numberFormat());
+        }
         if (chestsRes.changed()) {
             this.profileIndex = buildProfileIndex(chestsRes.value(), combined);
         }
@@ -274,12 +284,24 @@ public final class PluginConfig {
         return mainHandle.get();
     }
 
-    public DatabaseConfigSection database() {
+    public MainConfig.CommandSettings commands() {
+        return mainHandle.get().commands();
+    }
+
+    public DatabaseConfig database() {
         return mainHandle.get().database();
     }
 
     public MainConfig.GeneralSettings settings() {
         return mainHandle.get().settings();
+    }
+
+    public MainConfig.PlacementLimitSettings limits() {
+        return mainHandle.get().limits();
+    }
+
+    public MainConfig.HooksSettings hooks() {
+        return mainHandle.get().hooks();
     }
 
     public MainConfig.CraftEngineSettings craftEngine() {
@@ -295,6 +317,37 @@ public final class PluginConfig {
         return mainHandle.get().linkedChest();
     }
 
+    public MainConfig.SoundSettings sounds() {
+        return mainHandle.get().sounds();
+    }
+
+    public NumberFormatter numberFormatter() {
+        return numberFormatter;
+    }
+
+    public String formatCompactAmount(BigInteger value) {
+        NumberFormatConfig nf = mainHandle.get().numberFormat();
+        boolean custom = !nf.equals(MainConfig.DEFAULT_NUMBER_FORMAT);
+        if (!custom && !settings().compactNumberFormat()) {
+            return NumberFormatUtil.formatExact(value);
+        }
+        NumberFormatter formatter = this.numberFormatter;
+        return formatter != null ? formatter.format(value) : NumberFormatUtil.formatCompact(value);
+    }
+
+    public String formatCurrency(BigDecimal value) {
+        if (value == null) {
+            return "0";
+        }
+        NumberFormatConfig nf = mainHandle.get().numberFormat();
+        boolean custom = !nf.equals(MainConfig.DEFAULT_NUMBER_FORMAT);
+        NumberFormatter formatter = this.numberFormatter;
+        if (formatter != null && (custom || settings().compactNumberFormat())) {
+            return formatter.formatCurrency(value);
+        }
+        return NumberFormatUtil.formatMoney(value, settings().compactNumberFormat());
+    }
+
     public PricesConfig prices() {
         return pricesHandle.get();
     }
@@ -305,6 +358,10 @@ public final class PluginConfig {
 
     public @Nullable BigDecimal defaultUnitPrice(@Nullable Material material) {
         return pricesHandle.get().unitPrice(material);
+    }
+
+    public @Nullable BigDecimal defaultUnitPrice(@Nullable ItemStack itemStack) {
+        return pricesHandle.get().unitPrice(itemStack);
     }
 
     public @Nullable ChestProfile profile(@Nullable String id) {

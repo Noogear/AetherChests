@@ -8,8 +8,9 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.ChestManager;
 import com.aether.chests.chest.LinkedAetherChest;
+import com.aether.chests.chest.StorageUnitChest;
 import com.aether.chests.listener.BlockListener;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.momirealms.craftengine.bukkit.api.BukkitAdaptor;
@@ -67,18 +68,25 @@ public final class CraftEngineListener implements Listener {
             return;
         }
 
+        ChestProfile effectiveProfile = itemProfile != null ? itemProfile : behavior.resolveProfile(plugin);
+        if (effectiveProfile != null
+                && !plugin.getChestManager().validateChestPlacement(player, loc, effectiveProfile)) {
+            event.setCancelled(true);
+            return;
+        }
+
         if (itemProfile != null && itemProfile.chestType() == ChestType.LINKED_CHEST) {
-            BlockPosKey parentPos = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
+            BlockPos parentPos = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
             if (parentPos == null) {
                 event.setCancelled(true);
                 plugin.getMessageService().send(player, "linked.unbound");
                 return;
             }
-            BlockPosKey placedPos = BlockPosKey.of(loc);
+            BlockPos placedPos = BlockPos.of(loc);
             AbstractAetherChest parent = placedPos.equals(parentPos)
                     ? null
                     : plugin.getChestManager().acquireSharedParent(parentPos);
-            if (!plugin.getChestManager().validateLinkedChestPlacement(player, parent)) {
+            if (!plugin.getChestManager().validateLinkedChestPlacement(player, loc, parent)) {
                 event.setCancelled(true);
                 return;
             }
@@ -135,7 +143,7 @@ public final class CraftEngineListener implements Listener {
                     return;
                 }
                 CraftEngineBlocks.remove(loc.getBlock(), false);
-                plugin.getChestManager().createAndPlaceChest(
+                AbstractAetherChest placed = plugin.getChestManager().createAndPlaceChest(
                         player.getUniqueId(),
                         player.getName(),
                         loc,
@@ -144,6 +152,7 @@ public final class CraftEngineListener implements Listener {
                         player.getLocation().getPitch(),
                         false
                 );
+                plugin.getChestManager().restoreContentsFromItem(placed, handItem);
                 plugin.getMessageService().send(
                         player,
                         "chest.placed",
@@ -169,10 +178,17 @@ public final class CraftEngineListener implements Listener {
         if (chest == null) {
             return;
         }
+        if (itemProfile != null) {
+            plugin.getChestManager().restoreContentsFromItem(chest, handItem);
+        }
         bindController(loc, behavior.controllerId(), chest);
         chest.startTickTaskIfNeeded();
 
         if (itemProfile != null) {
+            var placeSound = plugin.getPluginConfig().sounds().chestPlace();
+            if (!placeSound.isSilent()) {
+                placeSound.playAt(loc.getWorld(), loc.clone().add(0.5, 0.5, 0.5));
+            }
             plugin.getMessageService().send(
                     player,
                     "chest.placed",
@@ -213,13 +229,24 @@ public final class CraftEngineListener implements Listener {
 
         AbstractAetherChest chest = plugin.getChestManager().getChest(loc);
         if (chest != null) {
+            if (bukkitPlayer != null
+                    && chest instanceof StorageUnitChest storage
+                    && !storage.isNativeEmpty()
+                    && plugin.getPluginConfig().settings().requireSneakBreakNonEmptyStorage()
+                    && !bukkitPlayer.isSneaking()
+                    && !bukkitPlayer.hasPermission("aetherchests.bypass.break-protect")) {
+                event.setCancelled(true);
+                plugin.getMessageService().send(bukkitPlayer, "storage.sneak-to-break");
+                return;
+            }
             ChestProfile profile = chest.getProfile();
             event.setDropItems(false);
             if (bukkitPlayer == null || bukkitPlayer.getGameMode() != GameMode.CREATIVE) {
                 ItemStack drop = chest instanceof LinkedAetherChest
                         ? plugin.getChestManager().createUnboundLinkedChestItem(profile, 1)
                         : plugin.getChestManager().createChestItem(profile, 1);
-                boolean autoCollect = !(chest instanceof LinkedAetherChest) && profile.interaction().autoCollect();
+                plugin.getChestManager().embedContentsOnBreak(chest, drop);
+                boolean autoCollect = profile.interaction().autoCollect();
                 ItemUtil.dropOrCollect(
                         bukkitPlayer,
                         List.of(drop),
@@ -231,6 +258,10 @@ public final class CraftEngineListener implements Listener {
             chest.onBreak(bukkitPlayer, null);
             plugin.getChestManager().removeChest(chest);
 
+            var breakSound = plugin.getPluginConfig().sounds().chestBreak();
+            if (!breakSound.isSilent() && loc.getWorld() != null) {
+                breakSound.playAt(loc.getWorld(), loc.clone().add(0.5, 0.5, 0.5));
+            }
             if (bukkitPlayer != null) {
                 plugin.getMessageService().send(
                         bukkitPlayer,

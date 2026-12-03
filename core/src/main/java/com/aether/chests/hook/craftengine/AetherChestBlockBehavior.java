@@ -131,6 +131,18 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
             }
             return InteractionResult.SUCCESS_AND_CANCEL;
         }
+        String ownPerm = chest.getProfile().interaction().openPermission();
+        AbstractAetherChest backing = chest.resolveBackingChest();
+        String backingPerm = (backing != null && backing != chest)
+                ? backing.getProfile().interaction().openPermission()
+                : null;
+        if ((ownPerm != null && !ownPerm.isEmpty() && !bukkitPlayer.hasPermission(ownPerm))
+                || (backingPerm != null && !backingPerm.isEmpty() && !bukkitPlayer.hasPermission(backingPerm))) {
+            if (plugin != null) {
+                plugin.getMessageService().send(bukkitPlayer, "common.no-permission");
+            }
+            return InteractionResult.SUCCESS_AND_CANCEL;
+        }
         chest.refreshOwnerChain(bukkitPlayer);
         chest.openPage(bukkitPlayer, 0);
         return InteractionResult.SUCCESS_AND_CANCEL;

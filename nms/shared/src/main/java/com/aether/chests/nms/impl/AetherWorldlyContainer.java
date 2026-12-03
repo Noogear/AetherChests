@@ -71,7 +71,7 @@ public final class AetherWorldlyContainer implements WorldlyContainer {
     public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) {
         return !chest.isLinkedInvalidated()
                 && !chest.isPendingDestroy()
-                && chest.getEffectiveProfile().interaction().allowInput()
+                && chest.getEffectiveProfile().interaction().isInputAllowed(toBlockFace(dir))
                 && chest.canPlaceNativeItemThroughFace(slot, stack, toBlockFace(dir));
     }
 
@@ -79,7 +79,7 @@ public final class AetherWorldlyContainer implements WorldlyContainer {
     public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction dir) {
         return !chest.isLinkedInvalidated()
                 && !chest.isPendingDestroy()
-                && chest.getEffectiveProfile().interaction().allowOutput()
+                && chest.getEffectiveProfile().interaction().isOutputAllowed(toBlockFace(dir))
                 && chest.canTakeNativeItemThroughFace(slot, stack, toBlockFace(dir));
     }
 

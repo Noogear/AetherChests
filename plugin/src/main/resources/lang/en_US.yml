@@ -3,13 +3,17 @@ prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_g
 
 common:
   no-permission: "<red>You do not have permission to perform this action."
-  player-only: "<red>This command can only be executed by a player."
   invalid-player: "<red>Online player not found: <white><player></white>."
   invalid-chest: "<red>Chest profile not found: <white><chest></white>."
-  invalid-amount: "<red>Please enter a valid amount greater than <yellow>0</yellow>."
   reload-success: "<green>Configuration and language files <aqua>reloaded</aqua>."
+  reload-partial-failure: "<yellow>Some configuration entries failed validation; kept the previous valid snapshot."
+  craftengine-restart-required: "<yellow>craftengine.enabled changed; please restart the server to apply CraftEngine registration changes."
   save-started: "<gray>Flushing dirty chest data <aqua>asynchronously</aqua>..."
   save-finished: "<green>Save completed, committed <yellow><count></yellow> modified chests."
+  enabled: "Enabled"
+  disabled: "Disabled"
+  none: "None"
+  unknown-owner: "Unknown"
 
 chest:
   placed: "<green>Placed <aqua><name></aqua>."
@@ -19,26 +23,71 @@ chest:
   double-chest-blocked: "<red>Special chests cannot merge into a double chest."
   adjacent-special-chest-blocked: "<red>Cannot place a special chest adjacent to another special chest."
   protection-no-permission: "<red>You do not have permission to interact with this chest here."
+  world-blocked: "<red>Special chests cannot be placed in this world."
+  limit-player-reached: "<red>You have reached your special chest limit (<yellow><max></yellow>)."
+  limit-chunk-reached: "<red>This chunk has reached the special chest limit (<yellow><max></yellow>)."
+  limit-profile-reached: "<red>You have reached the limit for this chest profile (<yellow><max></yellow>)."
+  type-chest: "Special Chest"
+  type-storage-unit: "Storage Unit"
+  type-linked-chest: "Linked Chest"
 
 storage:
   wrong-item: "<red>This storage unit is bound to <white><item></white>."
+  deposit-blocked: "<red>This item is blocked from being deposited into this storage unit."
   full: "<red>This storage unit has reached its <yellow>maximum capacity</yellow>."
+  sneak-to-break: "<yellow>This storage unit still has contents. Sneak while breaking to confirm."
+  item-locked: "<green>Locked storage item filter."
+  item-unlocked: "<yellow>Unlocked storage item filter."
+  void-excess-on: "<green>Enabled void-excess mode."
+  void-excess-off: "<yellow>Disabled void-excess mode."
+  deposited-all: "<green>Deposited <yellow><amount></yellow> items from your inventory."
+  stats: "<gray>Storage Stats: <white><item></white> <dark_gray>| <gray>Amount: <aqua><amount_formatted></aqua> <dark_gray>(<white><amount_exact></white>) / <yellow><max_amount></yellow>"
+  unlimited: "Unlimited"
+  empty-item-name: "-"
 
 linked:
   unbound: "<red>This linked chest is unbound. <yellow>Left-click</yellow> a parent chest to bind it."
+  unbound-action: "<yellow>Unbound the linked chest item in your hand."
   bound: "<green>Bound linked chest to <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>."
   parent-missing: "<red>The bound parent chest no longer exists."
   invalidated: "<red>The parent chest was broken; this link is now <yellow>invalid</yellow>."
   not-owner: "<red>Only the parent owner <white><owner></white> can bind or place this linked chest."
+  not-linkable: "<red>This parent chest profile does not allow linked chests."
+  cross-world-blocked: "<red>Cross-world linked chest placement is disabled."
+  distance-exceeded: "<red>Too far from parent chest (max distance: <yellow><max></yellow> blocks)."
+  max-children-reached: "<red>This parent chest has reached its linked chest limit (<yellow><max></max>)."
+
+notify:
+  enabled: "<green>Enabled auto-sell earnings notifications."
+  disabled: "<yellow>Disabled auto-sell earnings notifications."
+
+status:
+  header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests Status</gradient> <dark_gray>──────"
+  line: "<noprefix><gray>Active Chests: <aqua><active></aqua> <dark_gray>| <gray>Profiles: <yellow><profiles></yellow> <dark_gray>| <gray>Database: <white><database></white> <dark_gray>| <gray>NMS: <green><nms></green>"
 
 list:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Loaded Chest Profiles (<count>)</gradient> <dark_gray>──────"
   entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
 info:
-  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Chest Profile: <id></gradient> <dark_gray>──────"
-  line: "<gray><key>: <white><value>"
-  footer: "<dark_gray>──────────────────────────────────"
+  header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>Chest Profile: <id></gradient> <dark_gray>──────"
+  line: "<noprefix><gray><key>: <white><value>"
+  footer: "<noprefix><dark_gray>──────────────────────────────────"
+  label-type: "Type"
+  label-hand-item: "Hand Item"
+  label-inherit-parent-item: "Inherit Parent Item"
+  label-override-parent-block: "Block Appearance"
+  label-override-parent-particles: "Particles"
+  label-block: "Placed Block"
+  label-slots: "Slots"
+  label-suction: "Auto-Suction"
+  label-particles: "Idle Particles"
+  label-hologram: "Hologram"
+  label-sell: "Auto-Sell"
+  label-auto-collect: "Auto-Collect"
+  value-inherit-parent: "Inherit Parent"
+  value-suction-chunk: "Whole Chunk"
+  value-suction-radius: "Radius"
 
 sell:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Auto-Sell Summary</gradient> <dark_gray>──────"

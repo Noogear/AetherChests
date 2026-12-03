@@ -1,7 +1,7 @@
 package com.aether.chests.platform;
 
 import com.aether.chests.chest.AbstractAetherChest;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -64,7 +64,7 @@ public interface NmsPlatformBridge {
             World world,
             ChunkKey chunkKey,
             Set<AbstractAetherChest> tickingChests,
-            BlockPosKey initialAnchor,
+            BlockPos initialAnchor,
             Runnable onExhaustedOrUnloaded
     );
 

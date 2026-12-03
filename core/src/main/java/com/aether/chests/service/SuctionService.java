@@ -82,6 +82,13 @@ public final class SuctionService {
         );
     }
 
+    public void spawnConfiguredSuctionParticle(World world, double x, double y, double z) {
+        var spec = plugin.getPluginConfig().settings().suctionParticle();
+        if (spec != null && !spec.isDisabled()) {
+            spec.spawn(new org.bukkit.Location(world, x, y + 0.2, z));
+        }
+    }
+
     public static boolean hasItemFilters(ChestProfile.SuctionSpec suction) {
         return !suction.whitelist().isEmpty() || !suction.blacklist().isEmpty();
     }
@@ -132,7 +139,7 @@ public final class SuctionService {
 
         int remaining = totalAmount - absorbed;
         if (remaining <= 0) {
-            spawnSuctionParticle(world, itemX, itemY, itemZ);
+            spawnConfiguredSuctionParticle(world, itemX, itemY, itemZ);
             stacker.removeItem(item);
         } else {
             stacker.setItemAmount(item, remaining);

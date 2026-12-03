@@ -254,13 +254,22 @@ public final class AetherChestBlockEntity extends ChestBlockEntity implements Wo
         }
 
         if (opening && this.viewingCount == 1) {
-            playChestSound(SoundEvents.CHEST_OPEN);
+            playChestSound(SoundEvents.CHEST_OPEN, true);
         } else if (!opening && this.viewingCount <= 0) {
-            playChestSound(SoundEvents.CHEST_CLOSE);
+            playChestSound(SoundEvents.CHEST_CLOSE, false);
         }
     }
 
-    private void playChestSound(SoundEvent soundEvent) {
+    private void playChestSound(SoundEvent soundEvent, boolean opening) {
+        if (this.plugin instanceof com.aether.chests.AetherChestsPlugin ac
+                && ac.playConfiguredChestSound(
+                        opening,
+                        this.serverLevel.getWorld(),
+                        this.blockPos.getX() + 0.5,
+                        this.blockPos.getY() + 0.5,
+                        this.blockPos.getZ() + 0.5)) {
+            return;
+        }
         ChestBlockEntity.playSound(this.serverLevel, this.blockPos, getBlockState(), soundEvent);
     }
 }

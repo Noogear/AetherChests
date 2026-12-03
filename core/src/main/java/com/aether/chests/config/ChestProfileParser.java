@@ -17,6 +17,7 @@ import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.TextDisplay;
@@ -24,7 +25,10 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -44,31 +48,57 @@ public final class ChestProfileParser {
     );
     private static final Set<String> CARRIER_KEYS = Set.of("item", "block");
     private static final Set<String> CARRIER_ITEM_KEYS = Set.of(
-            "material", "inherit-parent", "amount",
+            "material", "amount", "inherit-parent",
             "name", "lore", "glow", "hide-tooltip",
             "item-model", "custom-model-data", "head", "color", "item-flags"
     );
     private static final Set<String> CARRIER_BLOCK_KEYS = Set.of("material", "override-parent");
-    private static final Set<String> STORAGE_KEYS = Set.of("rows", "pages", "max-amount");
-    private static final Set<String> SUCTION_KEYS = Set.of("enabled", "chunk", "range", "whitelist", "blacklist");
-    private static final Set<String> SELL_KEYS = Set.of("enabled", "multiplier", "deposit-method");
-    private static final Set<String> INTERACTION_KEYS = Set.of("auto-collect", "has-signal", "allow-input", "allow-output");
-    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram", "gui");
-    private static final Set<String> STORAGE_GUI_KEYS = Set.of("empty-display-item", "filled-display-item");
+    private static final Set<String> STORAGE_KEYS = Set.of(
+            "rows", "pages", "max-amount", "keep-contents-on-break",
+            "comparator-full-amount", "void-excess", "item-lock", "whitelist", "blacklist"
+    );
+    private static final Set<String> SUCTION_KEYS = Set.of(
+            "enabled", "chunk", "range", "whitelist", "blacklist",
+            "interval-ticks", "max-items-per-cycle", "min-item-age-ticks"
+    );
+    private static final Set<String> SELL_KEYS = Set.of(
+            "enabled", "multiplier", "deposit-method",
+            "whitelist", "blacklist",
+            "skip-named-items", "skip-enchanted-items", "skip-lore-items", "skip-custom-items",
+            "interval-ticks", "online-only", "offline-multiplier", "command"
+    );
+    private static final Set<String> INTERACTION_KEYS = Set.of(
+            "auto-collect", "has-signal", "allow-input", "allow-output",
+            "allow-input-faces", "allow-output-faces",
+            "linkable", "place-permission", "open-permission", "use-permission"
+    );
+    private static final Set<String> VISUALS_KEYS = Set.of("title", "particles", "hologram", "gui", "navigation-bar");
+    private static final Set<String> NAV_BAR_KEYS = Set.of(
+            "enabled", "prev-slot", "info-slot", "next-slot",
+            "filler-material", "prev-material", "info-material", "next-material",
+            "prev-name", "info-name", "info-lore", "next-name"
+    );
+    private static final Set<String> STORAGE_GUI_KEYS = Set.of("empty-display-item", "filled-display-item", "quick-buttons");
     private static final Set<String> EMPTY_GUI_ITEM_KEYS = Set.of(
             "material", "name", "lore", "glow", "hide-tooltip",
+            "item-model", "custom-model-data", "head", "color", "item-flags"
+    );
+    private static final Set<String> QUICK_BUTTON_KEYS = Set.of(
+            "action", "material", "name", "lore", "glow", "hide-tooltip",
             "item-model", "custom-model-data", "head", "color", "item-flags"
     );
     private static final Set<String> FILLED_GUI_ITEM_KEYS = Set.of("name", "lore");
     private static final Set<String> PARTICLE_GROUP_KEYS = Set.of("override-parent", "idle", "open");
     private static final Set<String> HOLOGRAM_KEYS = Set.of(
             "enabled", "override-parent", "refresh-interval-ticks", "offset",
-            "icon", "billboard", "text-scale", "line-width", "background-color",
+            "icon", "billboard", "text-scale", "text-scale-x", "text-scale-y", "text-scale-z",
+            "line-width", "background-color",
             "text-opacity", "shadow", "see-through", "default-background",
-            "alignment", "view-range", "lines", "empty-lines", "invalidated-lines"
+            "alignment", "view-range", "view-distance", "block-light", "sky-light", "yaw", "pitch",
+            "lines", "empty-lines", "invalidated-lines"
     );
     private static final Set<String> HOLOGRAM_ICON_KEYS = Set.of(
-            "enabled", "offset", "scale", "billboard",
+            "enabled", "mode", "offset", "scale", "billboard",
             "display-transform", "hide-when-empty", "empty-material"
     );
     private static final Set<String> OFFSET_KEYS = Set.of("x", "y", "z");
@@ -148,10 +178,10 @@ public final class ChestProfileParser {
                 mat -> "Unsupported handheld item material '" + mat + "'; falling back to CHEST."
         );
         boolean inheritParentItem = chestType == ChestType.LINKED_CHEST && item.getBoolean("inherit-parent", false);
+        int defaultItemAmount = item.getInt("amount", 1, 1, 65536);
 
         String itemName = item.getString("name", "<aqua>" + id);
         List<String> itemLore = item.getStringList("lore");
-        int amount = item.getInt("amount", 1);
         boolean glow = item.getBoolean("glow", false);
         boolean hideTooltip = item.getBoolean("hide-tooltip", false);
         String itemModel = item.getString("item-model", null);
@@ -162,7 +192,7 @@ public final class ChestProfileParser {
 
         GuiItemSpec itemSpec = new GuiItemSpec(
                 parsedItem.vanillaMaterial().name(),
-                amount,
+                1,
                 itemName != null ? itemName : "<aqua>" + id,
                 itemLore,
                 glow,
@@ -203,7 +233,8 @@ public final class ChestProfileParser {
                 inheritParentItem,
                 parsedBlock.vanillaMaterial(),
                 parsedBlock.craftEngineId(),
-                overrideParentBlock
+                overrideParentBlock,
+                defaultItemAmount
         );
     }
 
@@ -268,7 +299,25 @@ public final class ChestProfileParser {
                     maxAmount = parsed;
                 }
             }
-            return new ChestProfile.StorageSpec(5, 1, maxAmount);
+            boolean keepContents = storage.getBoolean("keep-contents-on-break", false);
+            long comparatorFull = storage.has("comparator-full-amount")
+                    ? storage.getLong("comparator-full-amount", -1L, -1L, Long.MAX_VALUE)
+                    : -1L;
+            boolean defaultVoidExcess = storage.getBoolean("void-excess", false);
+            boolean defaultItemLock = storage.getBoolean("item-lock", false);
+            ItemMatcher depositWhitelist = storage.decode("whitelist", ItemMatcher.class, ItemMatcher.EMPTY);
+            ItemMatcher depositBlacklist = storage.decode("blacklist", ItemMatcher.class, ItemMatcher.EMPTY);
+            return new ChestProfile.StorageSpec(
+                    5,
+                    1,
+                    maxAmount,
+                    keepContents,
+                    comparatorFull,
+                    defaultVoidExcess,
+                    defaultItemLock,
+                    depositWhitelist != null ? depositWhitelist : ItemMatcher.EMPTY,
+                    depositBlacklist != null ? depositBlacklist : ItemMatcher.EMPTY
+            );
         }
 
         if (type == ChestType.LINKED_CHEST) {
@@ -277,7 +326,21 @@ public final class ChestProfileParser {
 
         int rows = storage.getInt("rows", 3, 1, 6);
         int pages = storage.getInt("pages", 1, 1, Integer.MAX_VALUE);
-        return new ChestProfile.StorageSpec(rows * 9, pages, BigInteger.valueOf(-1));
+        boolean keepContents = storage.getBoolean("keep-contents-on-break", false);
+        long comparatorFull = storage.has("comparator-full-amount")
+                ? storage.getLong("comparator-full-amount", -1L, -1L, Long.MAX_VALUE)
+                : -1L;
+        return new ChestProfile.StorageSpec(
+                rows * 9,
+                pages,
+                BigInteger.valueOf(-1),
+                keepContents,
+                comparatorFull,
+                false,
+                false,
+                ItemMatcher.EMPTY,
+                ItemMatcher.EMPTY
+        );
     }
 
     private static ChestProfile.SuctionSpec parseSuction(ConfigSection suction) {
@@ -301,6 +364,9 @@ public final class ChestProfileParser {
 
         ItemMatcher whitelist = suction.decode("whitelist", ItemMatcher.class, ItemMatcher.EMPTY);
         ItemMatcher blacklist = suction.decode("blacklist", ItemMatcher.class, ItemMatcher.EMPTY);
+        int intervalTicks = suction.has("interval-ticks") ? suction.getInt("interval-ticks", 0, 0, 72000) : 0;
+        int maxItemsPerCycle = suction.has("max-items-per-cycle") ? suction.getInt("max-items-per-cycle", 0, 0, 65536) : 0;
+        int minItemAgeTicks = suction.has("min-item-age-ticks") ? suction.getInt("min-item-age-ticks", 0, 0, 72000) : 0;
         return new ChestProfile.SuctionSpec(
                 true,
                 chunk,
@@ -308,7 +374,10 @@ public final class ChestProfileParser {
                 range.y(),
                 range.z(),
                 whitelist != null ? whitelist : ItemMatcher.EMPTY,
-                blacklist != null ? blacklist : ItemMatcher.EMPTY
+                blacklist != null ? blacklist : ItemMatcher.EMPTY,
+                intervalTicks,
+                maxItemsPerCycle,
+                minItemAgeTicks
         );
     }
 
@@ -337,10 +406,30 @@ public final class ChestProfileParser {
         }
         double multiplier = sell.getDouble("multiplier", 1.0, 0.0, 1_000_000.0);
         String depositMethod = sell.getString("deposit-method", "DEFAULT");
+        ItemMatcher whitelist = sell.decode("whitelist", ItemMatcher.class, ItemMatcher.EMPTY);
+        ItemMatcher blacklist = sell.decode("blacklist", ItemMatcher.class, ItemMatcher.EMPTY);
+        boolean skipNamedItems = sell.getBoolean("skip-named-items", true);
+        boolean skipEnchantedItems = sell.getBoolean("skip-enchanted-items", true);
+        boolean skipLoreItems = sell.getBoolean("skip-lore-items", true);
+        boolean skipCustomItems = sell.getBoolean("skip-custom-items", true);
+        int sellIntervalTicks = sell.has("interval-ticks") ? sell.getInt("interval-ticks", 0, 0, 72000) : 0;
+        boolean onlineOnly = sell.getBoolean("online-only", false);
+        double offlineMultiplier = sell.getDouble("offline-multiplier", 1.0, 0.0, 1_000_000.0);
+        String command = sell.getString("command", null);
         return new ChestProfile.SellSpec(
                 true,
                 multiplier,
-                depositMethod != null && !depositMethod.isBlank() ? depositMethod : "DEFAULT"
+                depositMethod != null && !depositMethod.isBlank() ? depositMethod : "DEFAULT",
+                whitelist != null ? whitelist : ItemMatcher.EMPTY,
+                blacklist != null ? blacklist : ItemMatcher.EMPTY,
+                skipNamedItems,
+                skipEnchantedItems,
+                skipLoreItems,
+                skipCustomItems,
+                sellIntervalTicks,
+                onlineOnly,
+                offlineMultiplier,
+                command
         );
     }
 
@@ -353,8 +442,45 @@ public final class ChestProfileParser {
                 interaction.getBoolean("auto-collect", false),
                 interaction.getBoolean("has-signal", true),
                 interaction.getBoolean("allow-input", true),
-                interaction.getBoolean("allow-output", true)
+                interaction.getBoolean("allow-output", true),
+                interaction.getBoolean("linkable", true),
+                interaction.getString("place-permission", null),
+                interaction.getString("open-permission", null),
+                interaction.getString("use-permission", null),
+                parseBlockFaces(interaction, "allow-input-faces"),
+                parseBlockFaces(interaction, "allow-output-faces")
         );
+    }
+
+    private static @Nullable Set<BlockFace> parseBlockFaces(ConfigSection section, String key) {
+        if (!section.has(key)) {
+            return null;
+        }
+        List<String> raw = section.getStringList(key);
+        if (raw.isEmpty()) {
+            return null;
+        }
+        EnumSet<BlockFace> faces = EnumSet.noneOf(BlockFace.class);
+        for (String entry : raw) {
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
+            String token = entry.trim().toUpperCase(Locale.ROOT);
+            if ("ALL".equals(token)) {
+                return null;
+            }
+            try {
+                faces.add(BlockFace.valueOf(token));
+            } catch (IllegalArgumentException ex) {
+                section.diagnostics().warn(
+                        DiagnosticCategory.VALIDATION,
+                        section.span(),
+                        section.fullPath(key),
+                        "Unknown BlockFace '" + entry + "' in " + key + "; ignoring."
+                );
+            }
+        }
+        return faces.isEmpty() ? null : faces;
     }
 
     private static ChestProfile.VisualSpec parseVisuals(
@@ -396,7 +522,67 @@ public final class ChestProfileParser {
 
         HologramSpec hologram = parseHologram(id, chestType, visuals.section("hologram"), titleRenderer);
         StorageUnitGuiSpec gui = parseStorageGui(id, chestType, visuals);
-        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram, gui);
+        ChestProfile.NavigationBarSpec navigationBar = parseNavigationBar(id, chestType, visuals);
+        return new ChestProfile.VisualSpec(titleMiniMessage, titleComponent, overrideParentParticles, idle, open, hologram, gui, navigationBar);
+    }
+
+    private static ChestProfile.NavigationBarSpec parseNavigationBar(String id, ChestType chestType, ConfigSection visuals) {
+        if (!visuals.has("navigation-bar")) {
+            return ChestProfile.NavigationBarSpec.DISABLED;
+        }
+        ConfigValue rawVal = visuals.valueExact("navigation-bar");
+        if (rawVal.node() instanceof com.aether.config.node.ConfigNode.ScalarNode) {
+            boolean enabled = rawVal.asBoolean(false);
+            if (!enabled) {
+                return ChestProfile.NavigationBarSpec.DISABLED;
+            }
+            var d = ChestProfile.NavigationBarSpec.DISABLED;
+            return new ChestProfile.NavigationBarSpec(
+                    true, d.prevSlot(), d.infoSlot(), d.nextSlot(),
+                    d.fillerMaterial(), d.prevMaterial(), d.infoMaterial(), d.nextMaterial(),
+                    d.prevName(), d.infoName(), d.infoLore(), d.nextName()
+            );
+        }
+        ConfigSection nav = visuals.section("navigation-bar");
+        nav.warnUnknownKeys(NAV_BAR_KEYS);
+        boolean enabled = nav.getBoolean("enabled", true);
+        if (!enabled) {
+            return ChestProfile.NavigationBarSpec.DISABLED;
+        }
+        var d = ChestProfile.NavigationBarSpec.DISABLED;
+        int prevSlot = nav.getInt("prev-slot", d.prevSlot(), 0, 8);
+        int infoSlot = nav.getInt("info-slot", d.infoSlot(), 0, 8);
+        int nextSlot = nav.getInt("next-slot", d.nextSlot(), 0, 8);
+        Material fillerMat = parseGuiMaterial(nav, "filler-material", d.fillerMaterial());
+        Material prevMat = parseGuiMaterial(nav, "prev-material", d.prevMaterial());
+        Material infoMat = parseGuiMaterial(nav, "info-material", d.infoMaterial());
+        Material nextMat = parseGuiMaterial(nav, "next-material", d.nextMaterial());
+        String prevName = nav.getString("prev-name", d.prevName());
+        String infoName = nav.getString("info-name", d.infoName());
+        List<String> infoLore = nav.has("info-lore") ? nav.getStringList("info-lore") : d.infoLore();
+        String nextName = nav.getString("next-name", d.nextName());
+        return new ChestProfile.NavigationBarSpec(
+                true, prevSlot, infoSlot, nextSlot,
+                fillerMat, prevMat, infoMat, nextMat,
+                prevName, infoName, infoLore, nextName
+        );
+    }
+
+    private static Material parseGuiMaterial(ConfigSection sec, String key, Material fallback) {
+        if (!sec.has(key)) {
+            return fallback;
+        }
+        Material mat = Material.matchMaterial(sec.getString(key, fallback.name()));
+        if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
+            sec.diagnostics().warn(
+                    DiagnosticCategory.VALIDATION,
+                    sec.span(),
+                    sec.fullPath(key),
+                    "Unsupported material in " + sec.fullPath(key) + "; falling back to " + fallback.name() + "."
+            );
+            return fallback;
+        }
+        return mat;
     }
 
     private static HologramSpec parseHologram(
@@ -432,6 +618,9 @@ public final class ChestProfileParser {
             billboard = Display.Billboard.CENTER;
         }
         float textScale = (float) holo.getDouble("text-scale", 1.0, 0.05, 16.0);
+        float textScaleX = (float) holo.getDouble("text-scale-x", textScale, 0.05, 16.0);
+        float textScaleY = (float) holo.getDouble("text-scale-y", textScale, 0.05, 16.0);
+        float textScaleZ = (float) holo.getDouble("text-scale-z", textScale, 0.05, 16.0);
         int lineWidth = holo.getInt("line-width", 220, 16, 2048);
         int backgroundColor = com.aether.config.paper.PaperCodecs.parseArgbColor(holo, "background-color", HologramSpec.DEFAULT_BACKGROUND_COLOR);
         int opacityInt = holo.getInt("text-opacity", 255, 0, 255);
@@ -444,9 +633,15 @@ public final class ChestProfileParser {
             alignment = TextDisplay.TextAlignment.CENTER;
         }
         float viewRange = (float) holo.getDouble("view-range", 1.0, 0.0, 64.0);
+        double viewDistance = holo.has("view-distance") ? holo.getDouble("view-distance", -1.0, 2.0, 128.0) : -1.0;
+        int blockLight = holo.has("block-light") ? holo.getInt("block-light", -1, 0, 15) : -1;
+        int skyLight = holo.has("sky-light") ? holo.getInt("sky-light", -1, 0, 15) : -1;
+        float yaw = (float) holo.getDouble("yaw", 0.0, -360.0, 360.0);
+        float pitch = (float) holo.getDouble("pitch", 0.0, -90.0, 90.0);
 
         ConfigSection iconSec = holo.section("icon");
         boolean iconEnabled = false;
+        HologramSpec.IconMode iconMode = HologramSpec.IconMode.FIRST_ITEM;
         double iconOffsetX = 0.0;
         double iconOffsetY = 1.15;
         double iconOffsetZ = 0.0;
@@ -459,6 +654,10 @@ public final class ChestProfileParser {
         if (!iconSec.isEmpty()) {
             iconSec.warnUnknownKeys(HOLOGRAM_ICON_KEYS);
             iconEnabled = iconSec.getBoolean("enabled", false);
+            HologramSpec.IconMode parsedMode = iconSec.getEnum("mode", HologramSpec.IconMode.class, HologramSpec.IconMode.FIRST_ITEM);
+            if (parsedMode != null) {
+                iconMode = parsedMode;
+            }
             double[] iconOffset = parseHologramOffset(iconSec, 1.15);
             iconOffsetX = iconOffset[0];
             iconOffsetY = iconOffset[1];
@@ -511,7 +710,7 @@ public final class ChestProfileParser {
                 offsetY,
                 offsetZ,
                 billboard,
-                textScale,
+                textScaleX,
                 lineWidth,
                 backgroundColor,
                 textOpacity,
@@ -532,7 +731,15 @@ public final class ChestProfileParser {
                 lines,
                 emptyLines,
                 invalidatedLines,
-                componentRenderer
+                componentRenderer,
+                iconMode,
+                blockLight,
+                skyLight,
+                textScaleY,
+                textScaleZ,
+                yaw,
+                pitch,
+                viewDistance
         );
     }
 
@@ -624,16 +831,16 @@ public final class ChestProfileParser {
         if (gui.has("empty-display-item")) {
             ConfigSection empty = gui.section("empty-display-item");
             empty.warnUnknownKeys(EMPTY_GUI_ITEM_KEYS);
-            Material mat = empty.has("material")
-                    ? Material.matchMaterial(empty.getString("material", "BLACK_STAINED_GLASS_PANE"))
-                    : StorageUnitGuiSpec.DEFAULT_EMPTY.material();
-            if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
-                empty.diagnostics().warn(
-                        DiagnosticCategory.VALIDATION,
-                        empty.span(),
-                        empty.fullPath("material"),
-                        "Unsupported GUI item material in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE."
-                );
+            ParsedCarrierMaterial parsedMat = empty.has("material")
+                    ? parseCarrierMaterial(
+                            empty,
+                            mat -> mat != null && (Bukkit.getServer() == null || mat.isItem()),
+                            "Empty CraftEngine item id in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE.",
+                            mat -> "Unsupported GUI item material in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE."
+                    )
+                    : new ParsedCarrierMaterial(StorageUnitGuiSpec.DEFAULT_EMPTY.material(), null);
+            Material mat = parsedMat.vanillaMaterial();
+            if (parsedMat.craftEngineId() == null && !empty.has("material")) {
                 mat = StorageUnitGuiSpec.DEFAULT_EMPTY.material();
             }
             String eName = empty.getString("name", StorageUnitGuiSpec.DEFAULT_EMPTY.name());
@@ -645,7 +852,9 @@ public final class ChestProfileParser {
             String eHead = empty.getString("head", null);
             String eColor = empty.getString("color", null);
             List<String> eFlags = empty.getStringList("item-flags");
-            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(mat, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags);
+            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(
+                    mat, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags, parsedMat.craftEngineId()
+            );
         }
 
         StorageUnitGuiSpec.FilledDisplaySpec filledSpec = StorageUnitGuiSpec.DEFAULT_FILLED;
@@ -657,7 +866,65 @@ public final class ChestProfileParser {
             filledSpec = new StorageUnitGuiSpec.FilledDisplaySpec(fName, fLore);
         }
 
-        return new StorageUnitGuiSpec(emptySpec, filledSpec);
+        Map<Integer, StorageUnitGuiSpec.QuickButtonSpec> quickButtons = new LinkedHashMap<>();
+        if (gui.has("quick-buttons")) {
+            ConfigSection buttonsSec = gui.section("quick-buttons");
+            for (String slotKey : buttonsSec.keys()) {
+                int slot;
+                try {
+                    slot = Integer.parseInt(slotKey);
+                } catch (NumberFormatException ex) {
+                    buttonsSec.diagnostics().warn(
+                            DiagnosticCategory.VALIDATION,
+                            buttonsSec.span(),
+                            buttonsSec.fullPath(slotKey),
+                            "Invalid quick-button slot '" + slotKey + "'; expected 0, 1, 3, or 4."
+                    );
+                    continue;
+                }
+                if (slot < 0 || slot > 4 || slot == 2) {
+                    buttonsSec.diagnostics().warn(
+                            DiagnosticCategory.VALIDATION,
+                            buttonsSec.span(),
+                            buttonsSec.fullPath(slotKey),
+                            "quick-button slot '" + slot + "' cannot be slot 2 (interact slot) or outside 0..4."
+                    );
+                    continue;
+                }
+                ConfigSection btn = buttonsSec.section(slotKey);
+                btn.warnUnknownKeys(QUICK_BUTTON_KEYS);
+                StorageUnitGuiSpec.ButtonAction action = btn.getEnum(
+                        "action",
+                        StorageUnitGuiSpec.ButtonAction.class,
+                        StorageUnitGuiSpec.ButtonAction.NONE
+                );
+                ParsedCarrierMaterial parsedBtnMat = btn.has("material")
+                        ? parseCarrierMaterial(
+                                btn,
+                                m -> m != null && (Bukkit.getServer() == null || m.isItem()),
+                                "Empty CraftEngine item id in quick-button.",
+                                m -> "Unsupported material in quick-button; falling back to CHEST."
+                        )
+                        : new ParsedCarrierMaterial(Material.CHEST, null);
+                quickButtons.put(slot, new StorageUnitGuiSpec.QuickButtonSpec(
+                        slot,
+                        action != null ? action : StorageUnitGuiSpec.ButtonAction.NONE,
+                        parsedBtnMat.vanillaMaterial(),
+                        parsedBtnMat.craftEngineId(),
+                        btn.getString("name", ""),
+                        btn.getStringList("lore"),
+                        btn.getBoolean("glow", false),
+                        btn.getBoolean("hide-tooltip", false),
+                        btn.getString("item-model", null),
+                        btn.has("custom-model-data") ? btn.getInt("custom-model-data", 0) : null,
+                        btn.getString("head", null),
+                        btn.getString("color", null),
+                        btn.getStringList("item-flags")
+                ));
+            }
+        }
+
+        return new StorageUnitGuiSpec(emptySpec, filledSpec, quickButtons);
     }
 
 }

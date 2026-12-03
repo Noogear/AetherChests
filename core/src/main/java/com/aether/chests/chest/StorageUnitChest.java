@@ -15,7 +15,7 @@ import com.aether.chests.platform.PageContainer;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
 import net.kyori.adventure.text.Component;
@@ -56,10 +56,14 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     public static final int GUI_SIZE = 5;
     public static final int INTERACT_SLOT = 2;
 
+    public static final NamespacedKey SAVED_STORAGE_ITEM_KEY = new NamespacedKey("aetherchests", "saved_storage_item");
+    public static final NamespacedKey SAVED_STORAGE_AMOUNT_KEY = new NamespacedKey("aetherchests", "saved_storage_amount");
+    public static final NamespacedKey SAVED_STORAGE_LOCK_KEY = new NamespacedKey("aetherchests", "saved_storage_lock");
+    public static final NamespacedKey SAVED_STORAGE_VOID_KEY = new NamespacedKey("aetherchests", "saved_storage_void");
+
     static final long TITLE_UPDATE_DELAY_TICKS = 5L;
     static final int[] HOPPER_SLOTS = new int[]{-1, -2, 1};
     static final int[] DESIGN_SLOTS = new int[]{0, 1, 3, 4};
-
 
     private final AtomicReference<StorageUnitState> stateRef;
     private final PageContainer container;
@@ -69,15 +73,19 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     private volatile boolean displayDirty = true;
     private volatile long renderedDisplayVersion = -1L;
     private volatile boolean dynamicTitle;
+    private volatile boolean voidExcess;
+    private volatile boolean itemLock;
 
     public StorageUnitChest(
             AetherChestsPlugin plugin,
             UUID placer,
             @Nullable String placerName,
-            BlockPosKey position,
+            BlockPos position,
             ChestProfile profile
     ) {
         super(plugin, placer, placerName, position, profile);
+        this.voidExcess = profile.storage().defaultVoidExcess();
+        this.itemLock = profile.storage().defaultItemLock();
         NmsPlatformBridge bridge = plugin.getNmsBridge();
         BigInteger initialMax = normalizeMaxAmount(profile.storage().maxAmount());
         this.stateRef = new AtomicReference<>(new StorageUnitState(
@@ -130,6 +138,16 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             clamped = prev.maxAmount();
         }
         if (clamped.signum() <= 0) {
+            if (itemLock && !prev.storedItem().isEmpty() && !prev.storedNativeTemplate().isEmpty()) {
+                return new StorageUnitState(
+                        prev.storedItem(),
+                        prev.storedNativeTemplate(),
+                        BigInteger.ZERO,
+                        prev.maxAmount(),
+                        prev.breaking(),
+                        prev.version() + 1L
+                );
+            }
             return new StorageUnitState(
                     ItemStack.empty(),
                     plugin.getNmsBridge().emptyItemTemplate(),
@@ -147,6 +165,63 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
                 prev.breaking(),
                 prev.version() + 1L
         );
+    }
+
+    public boolean isItemLock() {
+        return itemLock;
+    }
+
+    public boolean isVoidExcess() {
+        return voidExcess;
+    }
+
+    public void setItemLock(boolean lock) {
+        this.itemLock = lock;
+        if (!lock) {
+            for (;;) {
+                StorageUnitState prev = stateRef.get();
+                if (isInactive(prev) || prev.amount().signum() > 0 || prev.storedItem().isEmpty()) {
+                    break;
+                }
+                StorageUnitState next = buildStateWithAmount(prev, BigInteger.ZERO);
+                if (stateRef.compareAndSet(prev, next)) {
+                    markDirty();
+                    break;
+                }
+            }
+        }
+        markDisplayDirtyAndSchedule();
+    }
+
+    public void setVoidExcess(boolean voidExcess) {
+        this.voidExcess = voidExcess;
+        markDisplayDirtyAndSchedule();
+    }
+
+    public boolean toggleItemLock() {
+        boolean next = !this.itemLock;
+        setItemLock(next);
+        return next;
+    }
+
+    public boolean toggleVoidExcess() {
+        boolean next = !this.voidExcess;
+        setVoidExcess(next);
+        return next;
+    }
+
+    boolean passesDepositFilter(@Nullable ItemStack candidate) {
+        if (ItemUtil.isEmpty(candidate)) {
+            return false;
+        }
+        ChestProfile.StorageSpec storageSpec = profile.storage();
+        if (!storageSpec.depositWhitelist().isEmpty() && !storageSpec.depositWhitelist().matches(candidate)) {
+            return false;
+        }
+        if (!storageSpec.depositBlacklist().isEmpty() && storageSpec.depositBlacklist().matches(candidate)) {
+            return false;
+        }
+        return true;
     }
 
     public long getStateVersion() {
@@ -429,7 +504,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
 
     private void renderDisplayNow() {
         StorageSnapshot snap = captureSnapshot();
-        renderStorageGuiInto(plugin, container, snap, getProfile());
+        renderStorageGuiInto(plugin, container, snap, getProfile(), this);
         this.renderedDisplayVersion = snap.version();
     }
 
@@ -444,7 +519,17 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             StorageSnapshot snap,
             ChestProfile profile
     ) {
-        StorageUnitGuiRenderer.renderStorageGuiInto(plugin, targetContainer, snap, profile);
+        StorageUnitGuiRenderer.renderStorageGuiInto(plugin, targetContainer, snap, profile, null);
+    }
+
+    public static void renderStorageGuiInto(
+            AetherChestsPlugin plugin,
+            PageContainer targetContainer,
+            StorageSnapshot snap,
+            ChestProfile profile,
+            @Nullable StorageUnitChest storageChest
+    ) {
+        StorageUnitGuiRenderer.renderStorageGuiInto(plugin, targetContainer, snap, profile, storageChest);
     }
 
     public static Component renderStorageTitle(
@@ -495,34 +580,36 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     public boolean canAcceptItem(ItemStack candidate, int count) {
-        if (ItemUtil.isEmpty(candidate) || count <= 0) {
+        if (ItemUtil.isEmpty(candidate) || count <= 0 || !passesDepositFilter(candidate)) {
             return false;
         }
         StorageUnitState s = stateRef.get();
         if (isInactive(s)) {
             return false;
         }
-        if (s.amount().signum() > 0 && !s.storedItem().isEmpty() && !s.storedItem().isSimilar(candidate)) {
+        boolean hasBoundType = !s.storedItem().isEmpty() && (s.amount().signum() > 0 || itemLock);
+        if (hasBoundType && !s.storedItem().isSimilar(candidate)) {
             return false;
         }
-        if (s.maxAmount().signum() <= 0) {
+        if (s.maxAmount().signum() <= 0 || (voidExcess && hasBoundType)) {
             return true;
         }
         return s.amount().add(BigInteger.valueOf(count)).compareTo(s.maxAmount()) <= 0;
     }
 
     public boolean canAcceptAtLeastOne(ItemStack candidate) {
-        if (ItemUtil.isEmpty(candidate)) {
+        if (ItemUtil.isEmpty(candidate) || !passesDepositFilter(candidate)) {
             return false;
         }
         StorageUnitState s = stateRef.get();
         if (isInactive(s)) {
             return false;
         }
-        if (s.amount().signum() > 0 && !s.storedItem().isEmpty() && !s.storedItem().isSimilar(candidate)) {
+        boolean hasBoundType = !s.storedItem().isEmpty() && (s.amount().signum() > 0 || itemLock);
+        if (hasBoundType && !s.storedItem().isSimilar(candidate)) {
             return false;
         }
-        return s.maxAmount().signum() <= 0 || s.amount().compareTo(s.maxAmount()) < 0;
+        return s.maxAmount().signum() <= 0 || (voidExcess && hasBoundType) || s.amount().compareTo(s.maxAmount()) < 0;
     }
 
     public boolean canAcceptNativeItem(@Nullable Object candidateNms, int count) {
@@ -530,22 +617,29 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (candidateNms == null || bridge.isNativeStackEmpty(candidateNms) || count <= 0) {
             return false;
         }
+        ChestProfile.StorageSpec sp = profile.storage();
+        if (!sp.depositWhitelist().isEmpty() || !sp.depositBlacklist().isEmpty()) {
+            ItemStack checkStack = bridge.createItemTemplateFromNative(candidateNms).toBukkitCopy();
+            if (!passesDepositFilter(checkStack)) {
+                return false;
+            }
+        }
         StorageUnitState s = stateRef.get();
         if (isInactive(s)) {
             return false;
         }
-        if (s.amount().signum() > 0 && !s.storedNativeTemplate().isEmpty()
-                && !s.storedNativeTemplate().matchesNativeStack(candidateNms)) {
+        boolean hasBoundType = !s.storedNativeTemplate().isEmpty() && (s.amount().signum() > 0 || itemLock);
+        if (hasBoundType && !s.storedNativeTemplate().matchesNativeStack(candidateNms)) {
             return false;
         }
-        if (s.maxAmount().signum() <= 0) {
+        if (s.maxAmount().signum() <= 0 || (voidExcess && hasBoundType)) {
             return true;
         }
         return s.amount().add(BigInteger.valueOf(count)).compareTo(s.maxAmount()) <= 0;
     }
 
     public int depositUpTo(ItemStack candidate, int requestedAmount) {
-        if (ItemUtil.isEmpty(candidate) || requestedAmount <= 0) {
+        if (ItemUtil.isEmpty(candidate) || requestedAmount <= 0 || !passesDepositFilter(candidate)) {
             return 0;
         }
         NmsPlatformBridge bridge = plugin.getNmsBridge();
@@ -557,17 +651,22 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             if (isInactive(prev)) {
                 return 0;
             }
-            if (prev.amount().signum() > 0 && !prev.storedItem().isEmpty() && !prev.storedItem().isSimilar(candidate)) {
+            boolean hasBoundType = !prev.storedItem().isEmpty() && (prev.amount().signum() > 0 || itemLock);
+            if (hasBoundType && !prev.storedItem().isSimilar(candidate)) {
                 return 0;
             }
             int maxToDeposit = prev.computeAvailableCapacity(requestedAmount);
+            boolean voidingOverflow = maxToDeposit < requestedAmount && voidExcess && prev.maxAmount().signum() > 0;
             if (maxToDeposit <= 0) {
+                if (voidingOverflow && hasBoundType) {
+                    return requestedAmount;
+                }
                 return 0;
             }
 
             ItemStack nextBukkit = prev.storedItem();
             NativeItemTemplate nextTemplate = prev.storedNativeTemplate();
-            if (nextBukkit.isEmpty() || prev.amount().signum() <= 0) {
+            if (nextBukkit.isEmpty() || (prev.amount().signum() <= 0 && !itemLock)) {
                 if (normalizedBukkit == null) {
                     normalizedBukkit = candidate.clone();
                     normalizedBukkit.setAmount(1);
@@ -589,7 +688,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             if (stateRef.compareAndSet(prev, next)) {
                 markDirty();
                 markDisplayDirtyAndSchedule();
-                return maxToDeposit;
+                return voidingOverflow ? requestedAmount : maxToDeposit;
             }
         }
     }
@@ -599,6 +698,13 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (candidateNms == null || bridge.isNativeStackEmpty(candidateNms) || requestedAmount <= 0) {
             return 0;
         }
+        ChestProfile.StorageSpec sp = profile.storage();
+        if (!sp.depositWhitelist().isEmpty() || !sp.depositBlacklist().isEmpty()) {
+            ItemStack checkStack = bridge.createItemTemplateFromNative(candidateNms).toBukkitCopy();
+            if (!passesDepositFilter(checkStack)) {
+                return 0;
+            }
+        }
         NativeItemTemplate normalizedTemplate = null;
         ItemStack normalizedBukkit = null;
 
@@ -607,18 +713,22 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             if (isInactive(prev)) {
                 return 0;
             }
-            if (prev.amount().signum() > 0 && !prev.storedNativeTemplate().isEmpty()
-                    && !prev.storedNativeTemplate().matchesNativeStack(candidateNms)) {
+            boolean hasBoundType = !prev.storedNativeTemplate().isEmpty() && (prev.amount().signum() > 0 || itemLock);
+            if (hasBoundType && !prev.storedNativeTemplate().matchesNativeStack(candidateNms)) {
                 return 0;
             }
             int maxToDeposit = prev.computeAvailableCapacity(requestedAmount);
+            boolean voidingOverflow = maxToDeposit < requestedAmount && voidExcess && prev.maxAmount().signum() > 0;
             if (maxToDeposit <= 0) {
+                if (voidingOverflow && hasBoundType) {
+                    return requestedAmount;
+                }
                 return 0;
             }
 
             NativeItemTemplate nextTemplate = prev.storedNativeTemplate();
             ItemStack nextBukkit = prev.storedItem();
-            if (nextTemplate.isEmpty() || prev.amount().signum() <= 0) {
+            if (nextTemplate.isEmpty() || (prev.amount().signum() <= 0 && !itemLock)) {
                 if (normalizedTemplate == null) {
                     normalizedTemplate = bridge.createItemTemplateFromNative(candidateNms);
                     normalizedBukkit = normalizedTemplate.toBukkitCopy();
@@ -639,7 +749,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             if (stateRef.compareAndSet(prev, next)) {
                 markDirty();
                 markDisplayDirtyAndSchedule();
-                return maxToDeposit;
+                return voidingOverflow ? requestedAmount : maxToDeposit;
             }
         }
     }
@@ -751,8 +861,10 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (s.maxAmount().signum() > 0) {
             return toComparatorSignal(s.amount().doubleValue() / s.maxAmount().doubleValue());
         }
-        int stackSize = Math.max(1, s.storedItem().getMaxStackSize());
-        double refMax = stackSize * 64.0;
+        long customFull = profile.storage().comparatorFullAmount();
+        double refMax = customFull > 0L
+                ? (double) customFull
+                : (Math.max(1, s.storedItem().getMaxStackSize()) * 64.0);
         return toComparatorSignal(s.amount().doubleValue() / refMax);
     }
 
@@ -921,12 +1033,100 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     void notifyDepositFailure(Player player, org.bukkit.inventory.ItemStack attempted) {
+        if (!passesDepositFilter(attempted)) {
+            plugin.getMessageService().send(player, "storage.deposit-blocked");
+            plugin.getPluginConfig().sounds().storageWrongItem().play(player);
+            return;
+        }
         StorageSnapshot snap = captureSnapshot();
-        if (snap.amount().signum() > 0 && !snap.storedItem().isEmpty() && !snap.storedItem().isSimilar(attempted)) {
+        boolean wrongItem = !snap.storedItem().isEmpty()
+                && (snap.amount().signum() > 0 || itemLock)
+                && !snap.storedItem().isSimilar(attempted);
+        if (wrongItem) {
             plugin.getMessageService().send(player, "storage.wrong-item",
                     Placeholder.component("item", resolveItemName(snap.storedItem())));
+            plugin.getPluginConfig().sounds().storageWrongItem().play(player);
         } else {
             plugin.getMessageService().send(player, "storage.full");
+            plugin.getPluginConfig().sounds().storageFull().play(player);
+        }
+    }
+
+    public boolean embedContentsOnBreak(ItemStack chestItem) {
+        if (!profile.storage().keepContentsOnBreak() || chestItem == null || chestItem.getType().isAir()) {
+            return false;
+        }
+        ItemStack snapshotItem = ItemStack.empty();
+        BigInteger snapshotAmount = BigInteger.ZERO;
+        NativeItemTemplate emptyTemplate = plugin.getNmsBridge().emptyItemTemplate();
+        for (;;) {
+            StorageUnitState prev = stateRef.get();
+            if (prev.breaking()) {
+                return false;
+            }
+            StorageUnitState broken = new StorageUnitState(
+                    ItemStack.empty(),
+                    emptyTemplate,
+                    BigInteger.ZERO,
+                    prev.maxAmount(),
+                    true,
+                    prev.version() + 1L
+            );
+            if (stateRef.compareAndSet(prev, broken)) {
+                snapshotItem = prev.storedItem().isEmpty() ? ItemStack.empty() : prev.storedItem().clone();
+                snapshotAmount = prev.amount();
+                break;
+            }
+        }
+        container.clearAllSilently();
+        boolean lockState = this.itemLock;
+        boolean voidState = this.voidExcess;
+        if ((snapshotItem.isEmpty() || snapshotAmount.signum() <= 0) && !lockState && !voidState) {
+            return false;
+        }
+        ItemStack finalItem = snapshotItem;
+        BigInteger finalAmount = snapshotAmount;
+        chestItem.editPersistentDataContainer(pdc -> {
+            if (!finalItem.isEmpty()) {
+                pdc.set(SAVED_STORAGE_ITEM_KEY, PersistentDataType.BYTE_ARRAY, finalItem.serializeAsBytes());
+                pdc.set(SAVED_STORAGE_AMOUNT_KEY, PersistentDataType.STRING, finalAmount.toString());
+            }
+            if (lockState) {
+                pdc.set(SAVED_STORAGE_LOCK_KEY, PersistentDataType.BYTE, (byte) 1);
+            }
+            if (voidState) {
+                pdc.set(SAVED_STORAGE_VOID_KEY, PersistentDataType.BYTE, (byte) 1);
+            }
+        });
+        return true;
+    }
+
+    public void restoreContentsFromItem(@Nullable ItemStack placedItem) {
+        if (placedItem == null || placedItem.getType().isAir()) {
+            return;
+        }
+        var pdc = placedItem.getPersistentDataContainer();
+        if (pdc.has(SAVED_STORAGE_LOCK_KEY, PersistentDataType.BYTE)) {
+            this.itemLock = pdc.getOrDefault(SAVED_STORAGE_LOCK_KEY, PersistentDataType.BYTE, (byte) 0) != 0;
+        }
+        if (pdc.has(SAVED_STORAGE_VOID_KEY, PersistentDataType.BYTE)) {
+            this.voidExcess = pdc.getOrDefault(SAVED_STORAGE_VOID_KEY, PersistentDataType.BYTE, (byte) 0) != 0;
+        }
+        byte[] itemBytes = pdc.get(SAVED_STORAGE_ITEM_KEY, PersistentDataType.BYTE_ARRAY);
+        String amountStr = pdc.get(SAVED_STORAGE_AMOUNT_KEY, PersistentDataType.STRING);
+        if (itemBytes != null && itemBytes.length > 0) {
+            ItemStack restoredItem = ItemStack.deserializeBytes(itemBytes);
+            BigInteger restoredAmount = BigInteger.ZERO;
+            if (amountStr != null && !amountStr.isBlank()) {
+                try {
+                    restoredAmount = new BigInteger(amountStr);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            setStoredItem(restoredItem);
+            setAmount(restoredAmount);
+        } else {
+            markDisplayDirtyAndSchedule();
         }
     }
 
@@ -955,6 +1155,10 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
             }
         }
         container.clearAllSilently();
+        if (breaker != null && breaker.getGameMode() == org.bukkit.GameMode.CREATIVE
+                && !plugin.getPluginConfig().settings().creativeDropsContents()) {
+            return;
+        }
         Location loc = position.toLocation();
         if (loc != null) {
             ItemUtil.dropStorageUnitContents(

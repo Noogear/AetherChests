@@ -23,7 +23,7 @@ import com.aether.chests.service.SuctionService;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
@@ -69,11 +69,11 @@ class AetherChestsUnitTest {
 
     @Test
     void blockPosKeySerializesAndMapsToChunkKey() {
-        BlockPosKey pos = new BlockPosKey("world_nether", -17, 64, 33);
-        BlockPosKey restored = BlockPosKey.deserialize(pos.serialize());
+        BlockPos pos = new BlockPos("world_nether", -17, 64, 33);
+        BlockPos restored = BlockPos.deserialize(pos.serialize());
         assertEquals(pos, restored);
-        assertEquals(new ChunkKey("world_nether", -2, 2), restored.toChunkKey());
-        assertThrows(IllegalArgumentException.class, () -> BlockPosKey.deserialize("invalid"));
+        assertEquals(new ChunkKey("world_nether", -2, 2), restored.chunkKey());
+        assertThrows(IllegalArgumentException.class, () -> BlockPos.deserialize("invalid"));
     }
 
     @Test
@@ -246,7 +246,7 @@ class AetherChestsUnitTest {
     @Test
     void unloadedChestSnapshotRoundTripAndSaleQuoteDefaults() {
         java.util.UUID placer = java.util.UUID.randomUUID();
-        BlockPosKey pos = new BlockPosKey("world", 10, 64, -20);
+        BlockPos pos = new BlockPos("world", 10, 64, -20);
         ChestSnapshot snapshot = new ChestSnapshot(
                 pos,
                 placer.toString(),
@@ -275,7 +275,7 @@ class AetherChestsUnitTest {
 
     @Test
     void suctionBoundsSupportScalarZeroThreeAxisAndChunkModes() {
-        BlockPosKey pos = new BlockPosKey("world", 10, 64, -20);
+        BlockPos pos = new BlockPos("world", 10, 64, -20);
 
         ChestProfile disabled = createSuctionProfile(false, false, 5, 5, 5);
         assertNull(AbstractAetherChest.computeSuctionBounds(pos, disabled));
@@ -298,7 +298,7 @@ class AetherChestsUnitTest {
                 AbstractAetherChest.computeSuctionBounds(pos, asymmetric)
         );
 
-        BlockPosKey negChunkPos = new BlockPosKey("world_nether", -17, 64, 33);
+        BlockPos negChunkPos = new BlockPos("world_nether", -17, 64, 33);
         ChestProfile chunkProfile = createSuctionProfile(true, true, 0, 64, 0);
         SuctionBounds negChunkBounds = AbstractAetherChest.computeSuctionBounds(negChunkPos, chunkProfile);
         assertEquals(new SuctionBounds(true, -32, 0, 32, -16, 129, 48), negChunkBounds);
@@ -436,8 +436,8 @@ class AetherChestsUnitTest {
         assertNotNull(linkedProfile);
         assertEquals(ChestType.LINKED_CHEST, linkedProfile.chestType());
 
-        BlockPosKey childPos = new BlockPosKey("world", 100, 70, 200);
-        BlockPosKey parentPos = new BlockPosKey("world", -10, 64, -20);
+        BlockPos childPos = new BlockPos("world", 100, 70, 200);
+        BlockPos parentPos = new BlockPos("world", -10, 64, -20);
         java.util.UUID placer = java.util.UUID.randomUUID();
 
         ChestSnapshot activeSnap = new ChestSnapshot(
@@ -558,7 +558,7 @@ class AetherChestsUnitTest {
         assertTrue(silentLink.visuals().idleParticles().isEmpty());
         assertTrue(silentLink.visuals().openParticles().isEmpty());
 
-        BlockPosKey childPos = new BlockPosKey("world", 12, 65, -8);
+        BlockPos childPos = new BlockPos("world", 12, 65, -8);
         LinkedAetherChest overrideNode = new LinkedAetherChest(null, java.util.UUID.randomUUID(), null, childPos, overrideLink);
         assertEquals(overrideLink, overrideNode.getVisualParticleProfile());
     }
@@ -779,8 +779,8 @@ class AetherChestsUnitTest {
     @Test
     void chunkCornersCenterAndNearestChestPriorityWorkDeterministically() {
         ChestProfile chunkStorage = createSuctionProfile(true, true, 5, 64, 5);
-        BlockPosKey swCornerPos = new BlockPosKey("world", 0, 64, 0);
-        BlockPosKey neCornerPos = new BlockPosKey("world", 15, 64, 15);
+        BlockPos swCornerPos = new BlockPos("world", 0, 64, 0);
+        BlockPos neCornerPos = new BlockPos("world", 15, 64, 15);
         SuctionBounds swBounds = AbstractAetherChest.computeSuctionBounds(swCornerPos, chunkStorage);
         SuctionBounds neBounds = AbstractAetherChest.computeSuctionBounds(neCornerPos, chunkStorage);
         assertNotNull(swBounds);
@@ -817,7 +817,7 @@ class AetherChestsUnitTest {
     void dirtyIdempotencyAndNeedsTickingHonorParticlesAndSuctionWithoutServer() {
         ChestProfile silentNoSuction = createSuctionProfile(false, false, 0, 0, 0);
         ChestProfile suctionNoParticles = createSuctionProfile(true, true, 5, 64, 5);
-        BlockPosKey pos = new BlockPosKey("world", 3, 64, 9);
+        BlockPos pos = new BlockPos("world", 3, 64, 9);
 
         LinkedAetherChest linked = new LinkedAetherChest(null, java.util.UUID.randomUUID(), null, pos, silentNoSuction);
         assertFalse(linked.isDirty());
@@ -850,7 +850,7 @@ class AetherChestsUnitTest {
     void ownerNamePersistsInSnapshotsAndResolvesFallbackWithoutServer() {
         java.util.UUID ownerId = java.util.UUID.randomUUID();
         java.util.UUID otherId = java.util.UUID.randomUUID();
-        BlockPosKey pos = new BlockPosKey("world", 42, 64, -18);
+        BlockPos pos = new BlockPos("world", 42, 64, -18);
 
         ChestSnapshot snap = new ChestSnapshot(
                 pos,
@@ -862,7 +862,7 @@ class AetherChestsUnitTest {
                 new byte[0],
                 "0",
                 "-1",
-                new BlockPosKey("world", 0, 64, 0),
+                new BlockPos("world", 0, 64, 0),
                 LinkState.ACTIVE
         );
         UnloadedChestData data = UnloadedChestData.fromSnapshot(snap, null);
@@ -934,7 +934,7 @@ class AetherChestsUnitTest {
 
     @Test
     void slidingSalesTrackerAggregatesAndExpiresWindowAccurately() {
-        com.aether.common.metrics.SlidingSalesTracker tracker = new com.aether.common.metrics.SlidingSalesTracker();
+        com.aether.common.metrics.SlidingWindowCounter tracker = new com.aether.common.metrics.SlidingWindowCounter();
         long windowMs = 600_000L; // 10 minutes -> 10s per bucket
         long[] out = new long[2];
 
@@ -944,13 +944,13 @@ class AetherChestsUnitTest {
 
         tracker.queryWindow(1_305_000L, windowMs, out);
         assertEquals(0, new java.math.BigDecimal("650.0000").compareTo(
-                com.aether.common.metrics.SlidingSalesTracker.fromScaledRevenue(out[0])));
+                com.aether.common.metrics.SlidingWindowCounter.fromScaledValue(out[0])));
         assertEquals(35L, out[1]);
 
         // After 10 minutes from the first two sales, only the 1_300_000 sale remains.
         tracker.queryWindow(1_610_000L, windowMs, out);
         assertEquals(0, new java.math.BigDecimal("500.0000").compareTo(
-                com.aether.common.metrics.SlidingSalesTracker.fromScaledRevenue(out[0])));
+                com.aether.common.metrics.SlidingWindowCounter.fromScaledValue(out[0])));
         assertEquals(20L, out[1]);
 
         // After 10 minutes past the last sale, window returns 0.
@@ -1112,7 +1112,7 @@ class AetherChestsUnitTest {
         assertTrue(patchedMsgYaml.contains("reload-success:"));
         assertTrue(patchedMsgYaml.contains("Custom denied"));
 
-        MessageBundle msgService = MessageBundle.loadDefault(manager, dataDir, res -> null, null);
+        MessageBundle msgService = MessageBundle.loadDefault(manager, dataDir, res -> null, "zh_CN");
 
         // Break YAML syntax in lang/zh_CN.yml -> atomic reload fails & retains previous snapshot
         Files.createDirectories(dataDir.resolve("lang")); Files.writeString(dataDir.resolve("lang/zh_CN.yml"), "prefix: [unclosed\n", StandardCharsets.UTF_8);
@@ -1329,5 +1329,40 @@ class AetherChestsUnitTest {
                 ChestProfile.InteractionSpec.DEFAULT,
                 new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of(), com.aether.chests.api.model.HologramSpec.DISABLED, com.aether.chests.api.model.StorageUnitGuiSpec.DEFAULT)
         );
+    }
+
+    @Test
+    void customItemPricesAndMatcherCustomTokensWorkCleanly(@TempDir Path tempDir) throws Exception {
+        Files.createDirectories(tempDir.resolve("settings"));
+        Files.writeString(tempDir.resolve("settings/prices.yml"), """
+                prices:
+                  DIAMOND: 100.0
+                  "craftengine:ruby": 250.5
+                """, StandardCharsets.UTF_8);
+        List<String> logged = new java.util.ArrayList<>();
+        PluginConfig cfg = loadTestConfig(
+                tempDir,
+                res -> AetherChestsUnitTest.class.getClassLoader().getResourceAsStream(res),
+                logged
+        );
+        assertEquals(0, java.math.BigDecimal.valueOf(100.0).compareTo(cfg.prices().prices().unitPrices().get(Material.DIAMOND)));
+        assertEquals(0, java.math.BigDecimal.valueOf(250.5).compareTo(cfg.prices().prices().customUnitPrices().get("craftengine:ruby")));
+        assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
+                () -> "Unexpected warnings loading custom item prices: " + logged);
+
+        ItemMatcher customMatcher = ItemMatcher.compile(List.of("craftengine:ruby", "DIAMOND"));
+        assertFalse(customMatcher.hasFiniteMaterialSet());
+        assertTrue(customMatcher.matches(Material.DIAMOND));
+        try {
+            ItemMatcher.setCustomItemPredicate((stack, id) -> "craftengine:ruby".equalsIgnoreCase(id));
+            ItemMatcher onlyCustom = ItemMatcher.compile(List.of("craftengine:ruby"));
+            assertFalse(onlyCustom.matches(Material.STONE));
+            assertFalse(onlyCustom.matches((ItemStack) null));
+            ItemMatcher cmdMatcher = ItemMatcher.compile(List.of("DIAMOND_SWORD@1001"));
+            assertFalse(cmdMatcher.hasFiniteMaterialSet());
+            assertFalse(cmdMatcher.matches(Material.DIAMOND_SWORD));
+        } finally {
+            ItemMatcher.setCustomItemPredicate(null);
+        }
     }
 }

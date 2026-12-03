@@ -10,6 +10,7 @@ import com.aether.config.view.ConfigSection;
 import com.aether.config.view.ConfigValue;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.model.ParticleSpec;
+import com.aether.item.CustomItemRegistry;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
@@ -107,8 +108,17 @@ public final class AetherCodecs {
                 Reference2DoubleOpenHashMap<Material> doubleMap = new Reference2DoubleOpenHashMap<>();
                 doubleMap.defaultReturnValue(-1.0);
                 Reference2ObjectOpenHashMap<Material, BigDecimal> decimalMap = new Reference2ObjectOpenHashMap<>();
+                java.util.LinkedHashMap<String, BigDecimal> customMap = new java.util.LinkedHashMap<>();
                 for (ConfigNode.MapEntry entry : prices.node().entries().values()) {
                     String key = entry.key();
+                    ConfigValue priceVal = prices.valueExact(key);
+                    double price = priceVal.asDouble(-1.0, 0.0, Double.MAX_VALUE);
+                    if (CustomItemRegistry.hasPrefix(key)) {
+                        if (price > 0.0) {
+                            customMap.put(key.trim().toLowerCase(java.util.Locale.ROOT), BigDecimal.valueOf(price));
+                        }
+                        continue;
+                    }
                     Material material = Material.matchMaterial(key);
                     if (material == null) {
                         prices.diagnostics().warn(
@@ -119,27 +129,29 @@ public final class AetherCodecs {
                         );
                         continue;
                     }
-                    ConfigValue priceVal = prices.valueExact(key);
-                    double price = priceVal.asDouble(-1.0, 0.0, Double.MAX_VALUE);
                     if (price > 0.0) {
                         doubleMap.put(material, price);
                         decimalMap.put(material, BigDecimal.valueOf(price));
                     }
                 }
-                if (doubleMap.isEmpty()) {
+                if (doubleMap.isEmpty() && customMap.isEmpty()) {
                     return PricesConfig.PriceTable.EMPTY;
                 }
                 doubleMap.trim();
                 decimalMap.trim();
                 return new PricesConfig.PriceTable(
                         Reference2DoubleMaps.unmodifiable(doubleMap),
-                        Reference2ObjectMaps.unmodifiable(decimalMap)
+                        Reference2ObjectMaps.unmodifiable(decimalMap),
+                        customMap
                 );
             },
             (table, ctx) -> {
-                List<ConfigNode.MapEntry> entries = new ArrayList<>(table.doublePrices().size());
+                List<ConfigNode.MapEntry> entries = new ArrayList<>(table.doublePrices().size() + table.customUnitPrices().size());
                 for (Map.Entry<Material, Double> e : table.doublePrices().entrySet()) {
                     entries.add(ConfigNode.MapEntry.of(e.getKey().name(), ConfigNode.ScalarNode.of(e.getValue())));
+                }
+                for (Map.Entry<String, BigDecimal> e : table.customUnitPrices().entrySet()) {
+                    entries.add(ConfigNode.MapEntry.of(e.getKey(), ConfigNode.ScalarNode.of(e.getValue().doubleValue())));
                 }
                 return ConfigNode.MapNode.ofEntries(entries);
             }

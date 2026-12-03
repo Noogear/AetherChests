@@ -10,9 +10,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 /**
  * Modern item filter supporting exact materials, namespaced item tags (#minecraft:logs), and wildcards.
@@ -21,20 +23,40 @@ public final class ItemMatcher {
 
     @SuppressWarnings("unchecked")
     private static final Tag<Material>[] EMPTY_TAGS = new Tag[0];
-    public static final ItemMatcher EMPTY = new ItemMatcher(null, EMPTY_TAGS, false);
+    public static final ItemMatcher EMPTY = new ItemMatcher(null, EMPTY_TAGS, false, null, null);
+
+    private static volatile @Nullable BiPredicate<ItemStack, String> customItemPredicate;
 
     private final @Nullable EnumSet<Material> materials;
     private final Tag<Material>[] tags;
     private final boolean matchAll;
+    private final @Nullable Set<String> customIds;
+    private final @Nullable Set<String> materialCmdKeys;
 
-    private ItemMatcher(@Nullable EnumSet<Material> materials, Tag<Material>[] tags, boolean matchAll) {
+    private ItemMatcher(
+            @Nullable EnumSet<Material> materials,
+            Tag<Material>[] tags,
+            boolean matchAll,
+            @Nullable Set<String> customIds,
+            @Nullable Set<String> materialCmdKeys
+    ) {
         this.materials = materials;
         this.tags = tags;
         this.matchAll = matchAll;
+        this.customIds = (customIds == null || customIds.isEmpty()) ? null : Collections.unmodifiableSet(customIds);
+        this.materialCmdKeys = (materialCmdKeys == null || materialCmdKeys.isEmpty()) ? null : Collections.unmodifiableSet(materialCmdKeys);
+    }
+
+    public static void setCustomItemPredicate(@Nullable BiPredicate<ItemStack, String> predicate) {
+        customItemPredicate = predicate;
     }
 
     public boolean isEmpty() {
-        return !matchAll && (materials == null || materials.isEmpty()) && tags.length == 0;
+        return !matchAll
+                && (materials == null || materials.isEmpty())
+                && tags.length == 0
+                && customIds == null
+                && materialCmdKeys == null;
     }
 
     public boolean isMatchAll() {
@@ -42,7 +64,7 @@ public final class ItemMatcher {
     }
 
     public boolean hasFiniteMaterialSet() {
-        return !matchAll && !isEmpty();
+        return !matchAll && !isEmpty() && customIds == null && materialCmdKeys == null;
     }
 
     public @Nullable Set<Material> resolveFiniteMaterials() {
@@ -62,7 +84,42 @@ public final class ItemMatcher {
     }
 
     public boolean matches(@Nullable ItemStack itemStack) {
-        return itemStack != null && matches(itemStack.getType());
+        if (itemStack == null) {
+            return false;
+        }
+        if (matches(itemStack.getType())) {
+            return true;
+        }
+        if (customIds != null) {
+            BiPredicate<ItemStack, String> predicate = customItemPredicate;
+            if (predicate != null) {
+                for (String customId : customIds) {
+                    if (predicate.test(itemStack, customId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (materialCmdKeys != null && itemStack.hasItemMeta()) {
+            var meta = itemStack.getItemMeta();
+            Integer cmd = extractIntCustomModelData(meta);
+            if (cmd != null) {
+                String key = itemStack.getType().name() + "@" + cmd;
+                if (materialCmdKeys.contains(key)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static @Nullable Integer extractIntCustomModelData(org.bukkit.inventory.meta.ItemMeta meta) {
+        var component = meta.getCustomModelDataComponent();
+        if (!component.getFloats().isEmpty()) {
+            return Math.round(component.getFloats().get(0));
+        }
+        return meta.hasCustomModelData() ? meta.getCustomModelData() : null;
     }
 
     public boolean matches(@Nullable Material type) {
@@ -91,6 +148,8 @@ public final class ItemMatcher {
 
         EnumSet<Material> materials = EnumSet.noneOf(Material.class);
         Set<Tag<Material>> tags = new HashSet<>();
+        Set<String> customIds = new LinkedHashSet<>();
+        Set<String> materialCmdKeys = new LinkedHashSet<>();
         boolean matchAll = false;
 
         for (String raw : entries) {
@@ -113,17 +172,43 @@ public final class ItemMatcher {
                 continue;
             }
 
+            int colon = token.indexOf(':');
+            if (colon > 0 && isCustomPrefix(token.substring(0, colon))) {
+                customIds.add(token);
+                continue;
+            }
+
+            int at = token.indexOf('@');
+            if (at > 0 && at < token.length() - 1) {
+                Material mat = Material.matchMaterial(token.substring(0, at).trim());
+                if (mat != null) {
+                    try {
+                        int cmd = Integer.parseInt(token.substring(at + 1).trim());
+                        materialCmdKeys.add(mat.name() + "@" + cmd);
+                        continue;
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+
             Material material = Material.matchMaterial(token);
             if (material != null) {
                 materials.add(material);
             }
         }
 
-        if (!matchAll && materials.isEmpty() && tags.isEmpty()) {
+        if (!matchAll && materials.isEmpty() && tags.isEmpty() && customIds.isEmpty() && materialCmdKeys.isEmpty()) {
             return EMPTY;
         }
         EnumSet<Material> compiledMaterials = materials.isEmpty() ? null : materials;
         Tag<Material>[] compiledTags = tags.isEmpty() ? EMPTY_TAGS : tags.toArray(Tag[]::new);
-        return new ItemMatcher(compiledMaterials, compiledTags, matchAll);
+        return new ItemMatcher(compiledMaterials, compiledTags, matchAll, customIds, materialCmdKeys);
+    }
+
+    private static boolean isCustomPrefix(String prefix) {
+        return switch (prefix.trim().toLowerCase(Locale.ROOT)) {
+            case "craftengine", "ce", "itemsadder", "ia", "nexo", "oraxen" -> true;
+            default -> false;
+        };
     }
 }

@@ -3,13 +3,17 @@ prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_g
 
 common:
   no-permission: "<red>你没有权限执行此操作。"
-  player-only: "<red>该命令仅限玩家在游戏内执行。"
   invalid-player: "<red>找不到在线玩家 <white><player></white>。"
   invalid-chest: "<red>未找到名为 <white><chest></white> 的箱子配置。"
-  invalid-amount: "<red>请输入大于 <yellow>0</yellow> 的有效数量。"
   reload-success: "<green>配置文件与语言文件已 <aqua>重载完成</aqua>。"
+  reload-partial-failure: "<yellow>部分配置存在错误，已自动回滚保留先前有效快照，请根据诊断提示修复后重试。"
+  craftengine-restart-required: "<yellow>检测到 craftengine.enabled 配置变更，需重启服务器后才能重新注册或关闭 CraftEngine 联动。"
   save-started: "<gray>正在将待保存箱子数据 <aqua>异步写入</aqua> 数据库..."
   save-finished: "<green>保存完成，共提交 <yellow><count></yellow> 个变更箱子。"
+  enabled: "开启"
+  disabled: "关闭"
+  none: "无"
+  unknown-owner: "未知"
 
 chest:
   placed: "<green>已放置 <aqua><name></aqua>。"
@@ -19,26 +23,71 @@ chest:
   double-chest-blocked: "<red>特殊箱子不允许与相邻箱子合并为大箱子。"
   adjacent-special-chest-blocked: "<red>不允许在特殊箱子的相邻六格内再放置特殊箱子。"
   protection-no-permission: "<red>你在此领地或空岛没有权限操作该箱子。"
+  world-blocked: "<red>当前世界不允许放置特殊箱子。"
+  limit-player-reached: "<red>你放置的特殊箱子总数已达上限 (<yellow><max></yellow>)。"
+  limit-chunk-reached: "<red>当前区块内的特殊箱子数量已达上限 (<yellow><max></yellow>)。"
+  limit-profile-reached: "<red>该类型特殊箱子的放置数量已达上限 (<yellow><max></yellow>)。"
+  type-chest: "普通特殊箱"
+  type-storage-unit: "无限存储单元"
+  type-linked-chest: "链接箱"
 
 storage:
   wrong-item: "<red>该存储单元已绑定 <white><item></white>，无法存入其他物品。"
+  deposit-blocked: "<red>该物品被禁止存入此存储单元。"
   full: "<red>该存储单元已达到 <yellow>最大存储上限</yellow>。"
+  sneak-to-break: "<yellow>该存储单元仍有物品，请潜行（Shift）后再破坏以确认。"
+  item-locked: "<green>已锁定存储物品类型。"
+  item-unlocked: "<yellow>已解锁存储物品类型。"
+  void-excess-on: "<green>已开启溢出销毁模式。"
+  void-excess-off: "<yellow>已关闭溢出销毁模式。"
+  deposited-all: "<green>已从背包一键存入 <yellow><amount></yellow> 个物品。"
+  stats: "<gray>存储统计: <white><item></white> <dark_gray>| <gray>当前数量: <aqua><amount_formatted></aqua> <dark_gray>(<white><amount_exact></white>) / <yellow><max_amount></yellow>"
+  unlimited: "无限制"
+  empty-item-name: "-"
 
 linked:
   unbound: "<red>该链接箱尚未绑定父箱，请手持并 <yellow>左键点击</yellow> 目标箱子进行绑定。"
+  unbound-action: "<yellow>已解除手持链接箱的绑定。"
   bound: "<green>已将链接箱绑定至 <aqua><parent></aqua> <gray>(<world>: <x>, <y>, <z>)</gray>。"
   parent-missing: "<red>目标父箱不存在或已被破坏，无法链接或放置。"
   invalidated: "<red>该链接箱所关联的父箱已被破坏，链接已 <yellow>失效</yellow>。"
   not-owner: "<red>只有父箱主人 <white><owner></white> 才能绑定或放置此链接箱。"
+  not-linkable: "<red>该父箱类型不允许被链接箱绑定。"
+  cross-world-blocked: "<red>服务器禁止跨世界放置链接箱。"
+  distance-exceeded: "<red>距离父箱过远，最大允许距离为 <yellow><max></yellow> 格。"
+  max-children-reached: "<red>该父箱已达最大子链接箱上限 (<yellow><max></yellow>)。"
+
+notify:
+  enabled: "<green>已开启自动售卖收益汇总提示。"
+  disabled: "<yellow>已关闭自动售卖收益汇总提示。"
+
+status:
+  header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests 运行状态</gradient> <dark_gray>──────"
+  line: "<noprefix><gray>活跃箱子: <aqua><active></aqua> <dark_gray>| <gray>箱子模板: <yellow><profiles></yellow> <dark_gray>| <gray>数据库: <white><database></white> <dark_gray>| <gray>NMS: <green><nms></green>"
 
 list:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 (<count>)</gradient> <dark_gray>──────"
   entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
 info:
-  header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: <id></gradient> <dark_gray>──────"
-  line: "<gray><key>: <white><value>"
-  footer: "<dark_gray>──────────────────────────────────"
+  header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: <id></gradient> <dark_gray>──────"
+  line: "<noprefix><gray><key>: <white><value>"
+  footer: "<noprefix><dark_gray>──────────────────────────────────"
+  label-type: "类型 (type)"
+  label-hand-item: "手持物品"
+  label-inherit-parent-item: "绑定手持继承父箱"
+  label-override-parent-block: "放置外观覆盖父箱"
+  label-override-parent-particles: "粒子效果覆盖父箱"
+  label-block: "放置方块"
+  label-slots: "容量槽位"
+  label-suction: "自动吸取"
+  label-particles: "粒子特效数量"
+  label-hologram: "全息显示"
+  label-sell: "售卖模式 (接口)"
+  label-auto-collect: "破坏自动拾取"
+  value-inherit-parent: "继承父箱"
+  value-suction-chunk: "整区块"
+  value-suction-radius: "半径"
 
 sell:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────"

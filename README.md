@@ -68,14 +68,14 @@
 
 ### 主配置与消息占位符
 
-- **`config.yml` → `storage-unit-gui`（存储单元交互按钮）**
-  - `{max_amount}`：存储数量上限（可用于 `empty.lore` 与 `filled.lore`）
-  - `{item_name}`、`{amount_exact}`、`{amount_formatted}`：仅用于 `filled.name` 与 `filled.lore`，分别表示已绑定物品名称、精确数量与格式化数量
-- **`config.yml` → `linked-chest`（已绑定链接箱物品的 `bound-item-name` / `bound-item-lore`）**
+- **`chests/*.yml` → `visuals.gui`（仅 `STORAGE_UNIT` 存储单元 5 格界面展示物品）**
+  - `{max_amount}`：存储数量上限（可用于 `empty-display-item.lore` 与 `filled-display-item.lore`）
+  - `{item_name}`、`{amount_exact}`、`{amount_formatted}`：仅用于 `filled-display-item.name` 与 `filled-display-item.lore`，分别表示已绑定物品名称、精确数量与格式化数量
+- **`config.yml` → `linked-chest.bound-item`（已绑定链接箱物品的 `name` / `lore`）**
   - `{parent_name}`（父箱显示名称）、`{owner}` / `{parent_owner}`（父箱主人名称）、`{world}`（父箱所在世界）、`{x}` / `{y}` / `{z}`（父箱三维坐标）
 - **`config.yml` → `settings.sell-command`（控制台售卖命令回退）**
   - `{player-name}`（收益玩家名）、`{price}`（本次售出发放金额）
-- **`messages.yml`（插件提示消息）**
+- **`lang/zh_CN.yml` & `lang/en_US.yml`（插件提示消息）**
   - `<prefix>`：全局消息前缀（所有消息项通用）
   - `{player}`：目标或触发操作玩家名（`invalid-player`、`chest-give-sender`）
   - `{chest}`：输入的箱子模板 ID（`invalid-chest`）

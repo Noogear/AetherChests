@@ -74,6 +74,9 @@ public final class AetherChestMenu extends ChestMenu {
         int containerSize = container.getContainerSize();
 
         if (index < containerSize) {
+            if (slot.getContainerSlot() >= container.getUsableSize()) {
+                return ItemStack.EMPTY;
+            }
             ItemStack cur = container.getSlotVolatile(slot.getContainerSlot());
             if (cur.isEmpty()) {
                 return ItemStack.EMPTY;

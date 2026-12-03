@@ -1,7 +1,7 @@
 package com.aether.chests.storage;
 
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
@@ -11,7 +11,7 @@ import java.util.UUID;
  * Lazy-loaded chest record awaiting chunk activation or parent resident resolution.
  */
 public record UnloadedChestData(
-        BlockPosKey position,
+        BlockPos position,
         UUID placer,
         @Nullable String placerName,
         ChestProfile profile,
@@ -19,7 +19,7 @@ public record UnloadedChestData(
         byte[] storageItemData,
         BigInteger storageAmount,
         BigInteger storageMaxAmount,
-        @Nullable BlockPosKey linkedParent,
+        @Nullable BlockPos linkedParent,
         LinkState linkState
 ) {
 

@@ -9,7 +9,7 @@ import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.DatabaseService;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.util.ItemUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
@@ -64,11 +64,11 @@ final class ChestLifecycleSupport {
         }
 
         List<ChestSnapshot> dirtySnapshots = new ArrayList<>();
-        List<BlockPosKey> unloadedLinkedParents = null;
-        Map<BlockPosKey, UnloadedChestData> passivated = null;
+        List<BlockPos> unloadedLinkedParents = null;
+        Map<BlockPos, UnloadedChestData> passivated = null;
 
         for (AbstractAetherChest chest : List.copyOf(chunkChests)) {
-            BlockPosKey pos = chest.getPosition();
+            BlockPos pos = chest.getPosition();
             boolean keepResident;
             synchronized (mgr.activationStripe(pos)) {
                 mgr.activeChests.remove(pos);
@@ -117,7 +117,7 @@ final class ChestLifecycleSupport {
         }
 
         if (unloadedLinkedParents != null) {
-            for (BlockPosKey parentPos : unloadedLinkedParents) {
+            for (BlockPos parentPos : unloadedLinkedParents) {
                 maybeReleaseResidentParent(parentPos);
             }
         }
@@ -127,12 +127,12 @@ final class ChestLifecycleSupport {
         }
     }
 
-    boolean hasActiveLoadedChildren(BlockPosKey parentPos) {
-        Set<BlockPosKey> children = mgr.linkedChildrenByParent.get(parentPos);
+    boolean hasActiveLoadedChildren(BlockPos parentPos) {
+        Set<BlockPos> children = mgr.linkedChildrenByParent.get(parentPos);
         if (children == null || children.isEmpty()) {
             return false;
         }
-        for (BlockPosKey childPos : children) {
+        for (BlockPos childPos : children) {
             if (mgr.activeChests.containsKey(childPos)) {
                 return true;
             }
@@ -140,7 +140,7 @@ final class ChestLifecycleSupport {
         return false;
     }
 
-    void maybeReleaseResidentParent(@Nullable BlockPosKey parentPos) {
+    void maybeReleaseResidentParent(@Nullable BlockPos parentPos) {
         if (parentPos == null || !mgr.residentParents.containsKey(parentPos) || hasActiveLoadedChildren(parentPos)) {
             return;
         }
@@ -157,7 +157,7 @@ final class ChestLifecycleSupport {
             if (resident.consumeDirty()) {
                 snapshotToSave = snap;
             }
-            mgr.unloadedByChunk.computeIfAbsent(parentPos.toChunkKey(), k -> new ConcurrentHashMap<>())
+            mgr.unloadedByChunk.computeIfAbsent(parentPos.chunkKey(), k -> new ConcurrentHashMap<>())
                     .put(parentPos, UnloadedChestData.fromSnapshot(snap, resident.getProfile()));
         }
         if (snapshotToSave != null) {
@@ -170,13 +170,13 @@ final class ChestLifecycleSupport {
         String worldName = world.getName();
         mgr.plugin.getHologramService().onWorldUnloaded(worldName);
         for (ChunkKey key : List.copyOf(mgr.chunkTickers.keySet())) {
-            if (worldName.equals(key.worldName())) {
+            if (worldName.equalsIgnoreCase(key.worldName())) {
                 cancelChunkTicker(key);
             }
         }
         List<ChestSnapshot> dirtySnapshots = new ArrayList<>();
         for (AbstractAetherChest chest : List.copyOf(mgr.activeChests.values())) {
-            if (!worldName.equals(chest.getPosition().worldName())) {
+            if (!worldName.equalsIgnoreCase(chest.getPosition().world())) {
                 continue;
             }
             mgr.activeChests.remove(chest.getPosition());
@@ -186,7 +186,7 @@ final class ChestLifecycleSupport {
             chest.setBlockEntity(null);
         }
         for (AbstractAetherChest resident : List.copyOf(mgr.residentParents.values())) {
-            if (!worldName.equals(resident.getPosition().worldName())) {
+            if (!worldName.equalsIgnoreCase(resident.getPosition().world())) {
                 continue;
             }
             mgr.residentParents.remove(resident.getPosition());
@@ -194,9 +194,9 @@ final class ChestLifecycleSupport {
                 dirtySnapshots.add(resident.createSnapshot());
             }
         }
-        mgr.chestsByChunk.keySet().removeIf(k -> worldName.equals(k.worldName()));
-        mgr.unloadedByChunk.keySet().removeIf(k -> worldName.equals(k.worldName()));
-        mgr.linkedChildrenByParent.keySet().removeIf(pos -> worldName.equals(pos.worldName()));
+        mgr.chestsByChunk.keySet().removeIf(k -> worldName.equalsIgnoreCase(k.worldName()));
+        mgr.unloadedByChunk.keySet().removeIf(k -> worldName.equalsIgnoreCase(k.worldName()));
+        mgr.linkedChildrenByParent.keySet().removeIf(pos -> worldName.equalsIgnoreCase(pos.world()));
         if (!dirtySnapshots.isEmpty()) {
             mgr.databaseService.saveBatchAsync(dirtySnapshots);
         }
@@ -211,7 +211,7 @@ final class ChestLifecycleSupport {
         Map<ChunkKey, List<AbstractAetherChest>> dirtyByChunk = new java.util.HashMap<>();
         for (AbstractAetherChest chest : mgr.activeChests.values()) {
             if (!chest.isRemoved() && chest.isDirty()) {
-                dirtyByChunk.computeIfAbsent(chest.getPosition().toChunkKey(), k -> new ArrayList<>()).add(chest);
+                dirtyByChunk.computeIfAbsent(chest.getPosition().chunkKey(), k -> new ArrayList<>()).add(chest);
             }
         }
 
@@ -323,12 +323,12 @@ final class ChestLifecycleSupport {
         }
     }
 
-    void syncChildrenOfParent(BlockPosKey parentPos) {
-        Set<BlockPosKey> children = mgr.linkedChildrenByParent.get(parentPos);
+    void syncChildrenOfParent(BlockPos parentPos) {
+        Set<BlockPos> children = mgr.linkedChildrenByParent.get(parentPos);
         if (children == null || children.isEmpty()) {
             return;
         }
-        for (BlockPosKey childPos : List.copyOf(children)) {
+        for (BlockPos childPos : List.copyOf(children)) {
             AbstractAetherChest child = mgr.activeChests.get(childPos);
             if (child instanceof LinkedAetherChest linked && !linked.isRemoved()) {
                 Location childLoc = childPos.toLocation();
@@ -342,15 +342,17 @@ final class ChestLifecycleSupport {
         }
     }
 
-    void destroyPendingLinkedBlock(BlockPosKey pos, UnloadedChestData data) {
+    void destroyPendingLinkedBlock(BlockPos pos, UnloadedChestData data) {
         Location loc = pos.toLocation();
         if (loc != null && loc.isChunkLoaded()) {
             Block block = loc.getBlock();
             boolean custom = mgr.plugin.getCarrierBridge().isCustomChestBlock(block);
             boolean vanilla = ItemUtil.isContainerMaterial(block.getType());
             if (custom || vanilla) {
-                ItemStack drop = mgr.createUnboundLinkedChestItem(data.profile(), 1);
-                block.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), drop);
+                if (mgr.plugin.getPluginConfig().linkedChest().dropOnDestroy()) {
+                    ItemStack drop = mgr.createUnboundLinkedChestItem(data.profile(), 1);
+                    block.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), drop);
+                }
                 if (custom) {
                     mgr.plugin.getCarrierBridge().removeCustomBlock(loc);
                 } else {
@@ -387,7 +389,7 @@ final class ChestLifecycleSupport {
             unregisterChestTicker(chest);
             return;
         }
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
+        ChunkKey chunkKey = chest.getPosition().chunkKey();
         ChunkTickerEntry entry = mgr.chunkTickers.computeIfAbsent(chunkKey, ChunkTickerEntry::new);
         ChunkTickerHandle tickerToRegister;
         synchronized (entry) {
@@ -416,7 +418,7 @@ final class ChestLifecycleSupport {
     }
 
     void unregisterNativeTickerEntry(AbstractAetherChest chest) {
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
+        ChunkKey chunkKey = chest.getPosition().chunkKey();
         ChunkTickerEntry entry = mgr.chunkTickers.get(chunkKey);
         if (entry == null) {
             return;
@@ -464,7 +466,7 @@ final class ChestLifecycleSupport {
     @Nullable ChunkTickerHandle ensureNativeTickerLocked(
             ChunkKey chunkKey,
             ChunkTickerEntry entry,
-            BlockPosKey anchorSource
+            BlockPos anchorSource
     ) {
         if (entry.nativeTicker != null && !entry.nativeTicker.isRemoved()) {
             return null;
@@ -486,7 +488,7 @@ final class ChestLifecycleSupport {
 
     void reconcileExhaustedTicker(ChunkKey chunkKey, ChunkTickerEntry entry) {
         ChunkTickerHandle replacement;
-        BlockPosKey anchorPos;
+        BlockPos anchorPos;
         synchronized (entry) {
             if (entry.tickingChests.isEmpty()) {
                 disposeNativeTicker(chunkKey, entry);
@@ -501,7 +503,7 @@ final class ChestLifecycleSupport {
         }
     }
 
-    void registerNativeTickerOnRegion(BlockPosKey pos, ChunkTickerHandle ticker) {
+    void registerNativeTickerOnRegion(BlockPos pos, ChunkTickerHandle ticker) {
         Location loc = pos.toLocation();
         if (loc == null) {
             return;
@@ -543,7 +545,7 @@ final class ChestLifecycleSupport {
     AbstractAetherChest instantiateChest(
             UUID placer,
             @Nullable String placerName,
-            BlockPosKey pos,
+            BlockPos pos,
             ChestProfile profile
     ) {
         return switch (profile.chestType()) {
@@ -555,7 +557,7 @@ final class ChestLifecycleSupport {
 
     void registerActiveChest(AbstractAetherChest chest) {
         mgr.activeChests.put(chest.getPosition(), chest);
-        ChunkKey chunkKey = chest.getPosition().toChunkKey();
+        ChunkKey chunkKey = chest.getPosition().chunkKey();
         mgr.chestsByChunk.computeIfAbsent(chunkKey, k -> ConcurrentHashMap.newKeySet()).add(chest);
     }
 

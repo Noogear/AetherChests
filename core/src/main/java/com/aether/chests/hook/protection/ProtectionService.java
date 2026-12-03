@@ -1,6 +1,10 @@
 package com.aether.chests.hook.protection;
 
 import com.aether.chests.AetherChestsPlugin;
+import com.aether.chests.config.MainConfig;
+import com.aether.protection.ProbeMode;
+import com.aether.protection.ProbePolicy;
+import com.aether.protection.ProtectionConfig;
 import com.aether.protection.CraftEngineAntiGriefProvider;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -25,10 +29,35 @@ public final class ProtectionService {
         this.plugin = plugin;
         if (plugin != null) {
             this.delegate = new com.aether.protection.ProtectionService(plugin, plugin.getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION);
-            this.delegate.excludePlugin("CraftEngine");
+            refreshConfig();
         } else {
             this.delegate = null;
         }
+    }
+
+    public void refreshConfig() {
+        if (plugin == null || delegate == null || plugin.getPluginConfig() == null) {
+            return;
+        }
+        MainConfig.HooksSettings hooks = plugin.getPluginConfig().hooks();
+        ProtectionConfig cfg = new ProtectionConfig(
+                !hooks.protectionEnabled(),
+                ProbeMode.BREAK,
+                ProbePolicy.ANY_ALLOW,
+                java.util.List.of(),
+                java.util.List.of(),
+                true,
+                30,
+                false,
+                hooks.excludedProtectionPlugins()
+        );
+        delegate.configure(cfg);
+    }
+
+    public boolean isProtectionEnabled() {
+        return plugin == null
+                || plugin.getPluginConfig() == null
+                || plugin.getPluginConfig().hooks().protectionEnabled();
     }
 
     public boolean canOpenContainer(@Nullable Player player, @Nullable Block block, @Nullable BlockFace face) {
@@ -44,7 +73,7 @@ public final class ProtectionService {
         if (player == null || block == null) {
             return false;
         }
-        if (plugin == null || delegate == null || Bukkit.getServer() == null) {
+        if (plugin == null || delegate == null || Bukkit.getServer() == null || !isProtectionEnabled()) {
             return true;
         }
         if (player.hasPermission(BYPASS_PROTECTION_PERMISSION)) {
@@ -67,7 +96,7 @@ public final class ProtectionService {
         if (player == null || loc == null) {
             return false;
         }
-        if (plugin == null || Bukkit.getServer() == null) {
+        if (plugin == null || Bukkit.getServer() == null || !isProtectionEnabled()) {
             return true;
         }
         if (player.hasPermission(BYPASS_PROTECTION_PERMISSION)) {
@@ -80,7 +109,7 @@ public final class ProtectionService {
         if (player == null || block == null) {
             return false;
         }
-        if (plugin == null || delegate == null || Bukkit.getServer() == null) {
+        if (plugin == null || delegate == null || Bukkit.getServer() == null || !isProtectionEnabled()) {
             return true;
         }
         if (player.hasPermission(BYPASS_PROTECTION_PERMISSION)) {

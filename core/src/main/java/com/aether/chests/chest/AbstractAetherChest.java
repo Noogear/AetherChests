@@ -10,9 +10,9 @@ import com.aether.chests.platform.BlockEntityHandle;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.storage.ChestSnapshot;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
-import com.aether.common.metrics.SlidingSalesTracker;
+import com.aether.common.metrics.SlidingWindowCounter;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameEvent;
@@ -63,7 +63,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     protected final AetherChestsPlugin plugin;
     protected volatile UUID placer;
     protected volatile @Nullable String placerName;
-    protected final BlockPosKey position;
+    protected final BlockPos position;
     protected volatile ChestProfile profile;
 
     protected final AtomicBoolean dirty = new AtomicBoolean(false);
@@ -78,13 +78,13 @@ public abstract class AbstractAetherChest implements AetherChest {
     protected volatile @Nullable SuctionBounds suctionBounds;
     private volatile @Nullable Object cachedNativeAabb;
     private volatile boolean customCarrier = false;
-    private volatile @Nullable SlidingSalesTracker salesTracker;
+    private volatile @Nullable SlidingWindowCounter salesTracker;
 
     protected AbstractAetherChest(
             AetherChestsPlugin plugin,
             UUID placer,
             @Nullable String placerName,
-            BlockPosKey position,
+            BlockPos position,
             ChestProfile profile
     ) {
         this.plugin = plugin;
@@ -114,7 +114,7 @@ public abstract class AbstractAetherChest implements AetherChest {
         return HologramSpec.containsAnyToken(raw, PAGE_OR_PARENT_TITLE_TOKENS);
     }
 
-    public static @Nullable SuctionBounds computeSuctionBounds(BlockPosKey pos, ChestProfile profile) {
+    public static @Nullable SuctionBounds computeSuctionBounds(BlockPos pos, ChestProfile profile) {
         ChestProfile.SuctionSpec suction = profile.suction();
         if (!suction.enabled()) {
             return null;
@@ -187,14 +187,14 @@ public abstract class AbstractAetherChest implements AetherChest {
         return this.profile;
     }
 
-    public SlidingSalesTracker getOrCreateSalesTracker() {
-        SlidingSalesTracker current = this.salesTracker;
+    public SlidingWindowCounter getOrCreateSalesTracker() {
+        SlidingWindowCounter current = this.salesTracker;
         if (current != null) {
             return current;
         }
         synchronized (this) {
             if (this.salesTracker == null) {
-                this.salesTracker = new SlidingSalesTracker();
+                this.salesTracker = new SlidingWindowCounter();
             }
             return this.salesTracker;
         }
@@ -213,7 +213,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     }
 
     public void queryRecentSales(long nowMs, long windowMillis, long[] out) {
-        SlidingSalesTracker tracker = this.salesTracker;
+        SlidingWindowCounter tracker = this.salesTracker;
         if (tracker == null) {
             out[0] = 0L;
             out[1] = 0L;
@@ -259,6 +259,12 @@ public abstract class AbstractAetherChest implements AetherChest {
                     markDirty();
                 }
                 return resolved;
+            }
+        }
+        if (plugin != null && plugin.getMessageService() != null) {
+            String localized = plugin.getMessageService().raw("common.unknown-owner");
+            if (!localized.isEmpty()) {
+                return localized;
             }
         }
         return UNKNOWN_OWNER_NAME;
@@ -312,7 +318,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     protected void onOwnerUpdated() {
     }
 
-    public BlockPosKey getPosition() {
+    public BlockPos getPosition() {
         return position;
     }
 
@@ -320,7 +326,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     public Location getLocation() {
         Location loc = position.toLocation();
         if (loc == null) {
-            throw new IllegalStateException("World '" + position.worldName() + "' is not loaded for chest " + position);
+            throw new IllegalStateException("World '" + position.world() + "' is not loaded for chest " + position);
         }
         return loc;
     }
@@ -659,8 +665,14 @@ public abstract class AbstractAetherChest implements AetherChest {
         }
         if (event.getClick() == org.bukkit.event.inventory.ClickType.LEFT && current > 0) {
             openPage(player, current - 1);
+            if (plugin != null) {
+                plugin.getPluginConfig().sounds().pageTurn().play(player);
+            }
         } else if (event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT && current + 1 < totalPages) {
             openPage(player, current + 1);
+            if (plugin != null) {
+                plugin.getPluginConfig().sounds().pageTurn().play(player);
+            }
         }
     }
 

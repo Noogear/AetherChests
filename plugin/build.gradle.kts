@@ -29,6 +29,9 @@ tasks.named<Test>("test") {
 dependencies {
     implementation(platform(libs.aether.bom))
     implementation(project(":core"))
+    implementation("com.zaxxer:HikariCP") {
+        exclude(group = "org.slf4j", module = "slf4j-api")
+    }
     runtimeOnly(project(":nms:v1_21_4"))
     runtimeOnly(project(":nms:v1_21_6"))
     runtimeOnly(project(":nms:v1_21_9"))
@@ -50,7 +53,7 @@ extra["aetherRelocatePrefix"] = "com.aether.chests"
 extra["aetherMainClass"] = "com.aether.chests.AetherChestsPlugin"
 extra["aetherLoaderClass"] = "com.aether.chests.loader.AetherChestsLoader"
 extra["aetherLoaderExclude"] = "com/aether/chests/loader/**"
-extra["aetherRelocatePackages"] = listOf("config", "common", "runtime", "database", "command", "item", "hologram", "hook", "packet", "protection")
+extra["aetherRelocatePackages"] = listOf("config", "common", "loop", "runtime", "database", "command", "item", "hologram", "hook", "packet", "protection")
 extra["aetherIncludeSparrow"] = false
 extra["aetherSlimProjects"] = listOf(":api", ":core", ":nms:v1_21_4", ":nms:v1_21_6", ":nms:v1_21_9", ":nms:v26_1", ":nms:v26_3")
 extra["aetherMojangManifest"] = true

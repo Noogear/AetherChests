@@ -11,7 +11,6 @@ import com.aether.chests.platform.NmsPlatformBridge;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.platform.SuctionWorkspaceHandle;
-import com.aether.chests.util.BlockPosKey;
 import com.aether.runtime.spatial.ChunkKey;
 import io.papermc.paper.adventure.PaperAdventure;
 import net.minecraft.core.BlockPos;
@@ -233,7 +232,7 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
             World world,
             ChunkKey chunkKey,
             Set<AbstractAetherChest> tickingChests,
-            BlockPosKey initialAnchor,
+            com.aether.runtime.spatial.BlockPos initialAnchor,
             Runnable onExhaustedOrUnloaded
     ) {
         return new AetherChunkTicker(

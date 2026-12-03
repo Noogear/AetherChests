@@ -5,7 +5,6 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.config.MainConfig;
 import com.aether.chests.platform.ChunkTickerHandle;
-import com.aether.chests.util.BlockPosKey;
 import com.aether.runtime.spatial.ChunkKey;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.BlockPos;
@@ -36,9 +35,12 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
     private volatile boolean capabilitiesDirty = true;
     private boolean anyParticles = true;
     private boolean anySell = true;
+    private boolean anyCustomSell = true;
+    private boolean anyCustomSuction = true;
     private long lastParticleInterval = -1L;
     private long lastSuctionInterval = -1L;
     private long lastSellInterval = -1L;
+    private long totalTicks = 0L;
     private long particleCountdown = 0L;
     private long suctionCountdown = 0L;
     private long sellCountdown = 0L;
@@ -74,6 +76,8 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
     public void onChunkTopologyChanged() {
         this.anyParticles = true;
         this.anySell = true;
+        this.anyCustomSell = true;
+        this.anyCustomSuction = true;
         this.capabilitiesDirty = true;
         this.idleSuctionMisses = 0;
         if (this.suctionCountdown > 1L) {
@@ -119,6 +123,7 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
             lastSellInterval = sellInterval;
         }
 
+        totalTicks++;
         boolean doParticles = --particleCountdown <= 0L;
         boolean doSuction = --suctionCountdown <= 0L;
         boolean doSell = --sellCountdown <= 0L;
@@ -130,18 +135,22 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
             sellCountdown = sellInterval;
         }
         boolean runParticles = doParticles && (capabilitiesDirty || anyParticles);
-        boolean runSell = doSell && (capabilitiesDirty || anySell);
-        if (!runParticles && !doSuction && !runSell) {
+        boolean runDefaultSell = doSell && (capabilitiesDirty || anySell);
+        boolean checkSell = runDefaultSell || capabilitiesDirty || anyCustomSell;
+        boolean checkSuction = doSuction || capabilitiesDirty || anyCustomSuction;
+        if (!runParticles && !checkSuction && !checkSell) {
             return;
         }
 
         boolean recomputeCaps = capabilitiesDirty;
         boolean nextAnyParticles = false;
         boolean nextAnySell = false;
+        boolean nextAnyCustomSell = false;
+        boolean nextAnyCustomSuction = false;
         boolean pruned = false;
         boolean anchorRemoved = false;
         BlockPos currentAnchor = this.anchorPos;
-        if (doSuction) {
+        if (checkSuction) {
             suctionBatch.clear();
         }
 
@@ -150,7 +159,7 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
                 tickingChests.remove(chest);
                 pruned = true;
                 recomputeCaps = true;
-                BlockPosKey pos = chest.getPosition();
+                com.aether.runtime.spatial.BlockPos pos = chest.getPosition();
                 if (currentAnchor.getX() == pos.x()
                         && currentAnchor.getY() == pos.y()
                         && currentAnchor.getZ() == pos.z()) {
@@ -158,33 +167,55 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
                 }
                 continue;
             }
+            ChestProfile effective = chest.getEffectiveProfile();
             if (recomputeCaps) {
                 ChestProfile vp = chest.getVisualParticleProfile();
                 if (!vp.visuals().idleParticles().isEmpty() || !vp.visuals().openParticles().isEmpty()) {
                     nextAnyParticles = true;
                 }
-                if (chest.getEffectiveProfile().sell().enabled()) {
-                    nextAnySell = true;
+                if (effective.sell().enabled()) {
+                    if (effective.sell().intervalTicks() > 0) {
+                        nextAnyCustomSell = true;
+                    } else {
+                        nextAnySell = true;
+                    }
+                }
+                if (effective.suction().enabled() && effective.suction().intervalTicks() > 0) {
+                    nextAnyCustomSuction = true;
                 }
             }
-            if (runParticles || runSell) {
-                chest.tickOnce(world, runParticles, false, runSell);
+            int customSellInterval = effective.sell().intervalTicks();
+            boolean chestRunSell = effective.sell().enabled()
+                    && (customSellInterval > 0 ? (totalTicks % customSellInterval) == 0L : runDefaultSell);
+            if (runParticles || chestRunSell) {
+                chest.tickOnce(world, runParticles, false, chestRunSell);
             }
-            if (doSuction && !chest.isLinkedInvalidated() && chest.getEffectiveProfile().suction().enabled()) {
+            int customSuctionInterval = effective.suction().intervalTicks();
+            boolean chestRunSuction = !chest.isLinkedInvalidated()
+                    && effective.suction().enabled()
+                    && (customSuctionInterval > 0 ? (totalTicks % customSuctionInterval) == 0L : doSuction);
+            if (chestRunSuction) {
                 suctionBatch.add(chest);
             }
         }
         if (recomputeCaps) {
             this.anyParticles = nextAnyParticles;
             this.anySell = nextAnySell;
+            this.anyCustomSell = nextAnyCustomSell;
+            this.anyCustomSuction = nextAnyCustomSuction;
             this.capabilitiesDirty = false;
         }
 
-        if (doSuction) {
-            boolean foundCandidates = !suctionBatch.isEmpty()
-                    && suctionExecutor.collectChunkItems(serverLevel, world, suctionBatch, suctionScratch);
+        if (!suctionBatch.isEmpty()) {
+            boolean foundCandidates = suctionExecutor.collectChunkItems(serverLevel, world, suctionBatch, suctionScratch);
             suctionBatch.clear();
-            idleSuctionMisses = foundCandidates ? 0 : Math.min(100, idleSuctionMisses + 1);
+            if (doSuction) {
+                idleSuctionMisses = foundCandidates ? 0 : Math.min(100, idleSuctionMisses + 1);
+            }
+        } else if (doSuction) {
+            idleSuctionMisses = Math.min(100, idleSuctionMisses + 1);
+        }
+        if (doSuction) {
             suctionCountdown = AbstractAetherChest.computeEffectiveSuctionInterval(suctionInterval, idleSuctionMisses);
         }
 
@@ -194,7 +225,7 @@ public final class AetherChunkTicker implements TickingBlockEntity, ChunkTickerH
                 onExhaustedOrUnloaded.run();
             } else if (anchorRemoved) {
                 for (AbstractAetherChest next : tickingChests) {
-                    BlockPosKey pos = next.getPosition();
+                    com.aether.runtime.spatial.BlockPos pos = next.getPosition();
                     this.anchorPos = new BlockPos(pos.x(), pos.y(), pos.z());
                     break;
                 }

@@ -7,7 +7,8 @@ import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.LinkedAetherChest;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.chests.config.MainConfig;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -35,8 +36,12 @@ public final class LinkedChestListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onLeftClickBind(PlayerInteractEvent event) {
-        if (event.getAction() != Action.LEFT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) {
+    public void onLinkedItemInteract(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        Action action = event.getAction();
+        if (action == Action.PHYSICAL) {
             return;
         }
         Player player = event.getPlayer();
@@ -45,8 +50,29 @@ public final class LinkedChestListener implements Listener {
         if (linkedProfile == null || linkedProfile.chestType() != ChestType.LINKED_CHEST) {
             return;
         }
-        // Only bind items that are still unbound so already-bound linked chests can break blocks normally.
-        if (plugin.getChestManager().resolveLinkedParentFromItem(handItem) != null) {
+
+        MainConfig.LinkedChestSettings cfg = plugin.getPluginConfig().linkedChest();
+        BlockPos existingParent = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
+        if (existingParent != null) {
+            if (matchesTrigger(action, player.isSneaking(), cfg.unbindTrigger())) {
+                event.setCancelled(true);
+                ItemStack unboundSingle = plugin.getChestManager().createUnboundLinkedChestItem(linkedProfile, 1);
+                if (handItem.getAmount() <= 1) {
+                    player.getInventory().setItemInMainHand(unboundSingle);
+                } else {
+                    handItem.setAmount(handItem.getAmount() - 1);
+                    ItemUtil.dropOrCollect(player, List.of(unboundSingle), true, player.getLocation(), plugin.getStackerProvider());
+                }
+                plugin.getPluginConfig().sounds().linkUnbind().play(player);
+                plugin.getMessageService().send(player, "linked.unbound-action");
+                return;
+            }
+            if (!cfg.allowRebind()) {
+                return;
+            }
+        }
+
+        if (!matchesTrigger(action, player.isSneaking(), cfg.bindTrigger())) {
             return;
         }
 
@@ -71,6 +97,11 @@ public final class LinkedChestListener implements Listener {
             return;
         }
 
+        if (!rootParent.getProfile().interaction().linkable()) {
+            plugin.getMessageService().send(player, "linked.not-linkable");
+            return;
+        }
+
         clickedChest.refreshOwnerChain(player);
 
         if (plugin.getPluginConfig().linkedChest().ownerOnlyBind()
@@ -90,7 +121,7 @@ public final class LinkedChestListener implements Listener {
             return;
         }
 
-        BlockPosKey parentPos = rootParent.getPosition();
+        BlockPos parentPos = rootParent.getPosition();
         ChestProfile parentProfile = rootParent.getProfile();
         ItemStack boundSingle = plugin.getChestManager().createBoundLinkedChestItem(
                 linkedProfile,
@@ -116,11 +147,27 @@ public final class LinkedChestListener implements Listener {
                 .resolver(Placeholder.component("parent", parentProfile.displayName()))
                 .resolver(Placeholder.unparsed("owner", rootParent.resolveOwnerDisplayName()))
                 .resolver(Placeholder.unparsed("parent_owner", rootParent.resolveOwnerDisplayName()))
-                .resolver(Placeholder.unparsed("world", parentPos.worldName()))
+                .resolver(Placeholder.unparsed("world", parentPos.world()))
                 .resolver(Placeholder.unparsed("x", String.valueOf(parentPos.x())))
                 .resolver(Placeholder.unparsed("y", String.valueOf(parentPos.y())))
                 .resolver(Placeholder.unparsed("z", String.valueOf(parentPos.z())))
                 .build();
+        plugin.getPluginConfig().sounds().linkBind().play(player);
         plugin.getMessageService().send(player, "linked.bound", placeholders);
+    }
+
+    private static boolean matchesTrigger(Action action, boolean sneaking, MainConfig.BindTrigger trigger) {
+        if (trigger == null || trigger == MainConfig.BindTrigger.NONE) {
+            return false;
+        }
+        boolean isLeft = action == Action.LEFT_CLICK_BLOCK || action == Action.LEFT_CLICK_AIR;
+        boolean isRight = action == Action.RIGHT_CLICK_BLOCK || action == Action.RIGHT_CLICK_AIR;
+        return switch (trigger) {
+            case LEFT_CLICK -> !sneaking && action == Action.LEFT_CLICK_BLOCK;
+            case RIGHT_CLICK -> !sneaking && action == Action.RIGHT_CLICK_BLOCK;
+            case SNEAK_LEFT_CLICK -> sneaking && isLeft;
+            case SNEAK_RIGHT_CLICK -> sneaking && isRight;
+            case NONE -> false;
+        };
     }
 }

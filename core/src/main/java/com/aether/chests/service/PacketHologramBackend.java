@@ -144,11 +144,12 @@ final class PacketHologramBackend {
         byte alignment = (flags & HologramSpec.FLAG_ALIGN_LEFT) != 0
                 ? (byte) 1
                 : ((flags & HologramSpec.FLAG_ALIGN_RIGHT) != 0 ? (byte) 2 : (byte) 0);
+        int brightness = resolveBrightness(spec);
         return new HologramDisplayOptions(
                 spec.billboard(),
                 spec.textScale(),
-                spec.textScale(),
-                spec.textScale(),
+                spec.textScaleY(),
+                spec.textScaleZ(),
                 spec.lineWidth(),
                 spec.backgroundColor(),
                 spec.textOpacity(),
@@ -157,13 +158,14 @@ final class PacketHologramBackend {
                 (flags & HologramSpec.FLAG_DEFAULT_BACKGROUND) != 0,
                 alignment,
                 spec.viewRange(),
-                HologramDisplayOptions.FULL_BRIGHT,
+                brightness,
                 Math.max(0, interpolationTicks),
                 0
-        );
+        ).withRotation(spec.yaw(), spec.pitch());
     }
 
     private static HologramDisplayOptions iconOptions(HologramSpec spec, int interpolationTicks) {
+        int brightness = resolveBrightness(spec);
         return new HologramDisplayOptions(
                 spec.iconBillboard(),
                 spec.iconScale(),
@@ -177,9 +179,18 @@ final class PacketHologramBackend {
                 false,
                 (byte) 0,
                 spec.viewRange(),
-                HologramDisplayOptions.FULL_BRIGHT,
+                brightness,
                 Math.max(0, interpolationTicks),
                 0
-        );
+        ).withRotation(spec.yaw(), spec.pitch());
+    }
+
+    private static int resolveBrightness(HologramSpec spec) {
+        if (spec.blockLight() < 0 && spec.skyLight() < 0) {
+            return HologramDisplayOptions.FULL_BRIGHT;
+        }
+        int block = spec.blockLight() >= 0 ? Math.min(15, spec.blockLight()) : 15;
+        int sky = spec.skyLight() >= 0 ? Math.min(15, spec.skyLight()) : 15;
+        return (block << 4) | (sky << 20);
     }
 }

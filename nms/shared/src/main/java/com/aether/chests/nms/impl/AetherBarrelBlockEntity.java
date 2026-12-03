@@ -243,18 +243,22 @@ public final class AetherBarrelBlockEntity extends BarrelBlockEntity implements 
             return;
         }
         if (withSound) {
-            playBarrelSound(state, open ? SoundEvents.BARREL_OPEN : SoundEvents.BARREL_CLOSE);
+            playBarrelSound(state, open ? SoundEvents.BARREL_OPEN : SoundEvents.BARREL_CLOSE, open);
         }
         if (state.hasProperty(BarrelBlock.OPEN) && state.getValue(BarrelBlock.OPEN) != open) {
             this.serverLevel.setBlock(this.blockPos, state.setValue(BarrelBlock.OPEN, open), 3);
         }
     }
 
-    private void playBarrelSound(BlockState state, SoundEvent soundEvent) {
+    private void playBarrelSound(BlockState state, SoundEvent soundEvent, boolean opening) {
         Direction facing = state.getValue(BarrelBlock.FACING);
         double x = this.blockPos.getX() + 0.5 + facing.getStepX() / 2.0;
         double y = this.blockPos.getY() + 0.5 + facing.getStepY() / 2.0;
         double z = this.blockPos.getZ() + 0.5 + facing.getStepZ() / 2.0;
+        if (this.plugin instanceof com.aether.chests.AetherChestsPlugin ac
+                && ac.playConfiguredChestSound(opening, this.serverLevel.getWorld(), x, y, z)) {
+            return;
+        }
         this.serverLevel.playSound(
                 null,
                 x,

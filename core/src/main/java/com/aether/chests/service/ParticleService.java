@@ -2,7 +2,7 @@ package com.aether.chests.service;
 
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.ParticleSpec;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import org.bukkit.World;
 
 import java.util.List;
@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class ParticleService {
 
-    public void spawnParticles(World world, BlockPosKey pos, ChestProfile profile, boolean open) {
+    public void spawnParticles(World world, BlockPos pos, ChestProfile profile, boolean open) {
         List<ParticleSpec> specs = profile.visuals().idleParticles();
         List<ParticleSpec> openSpecs = open ? profile.visuals().openParticles() : List.of();
         if (specs.isEmpty() && openSpecs.isEmpty()) {

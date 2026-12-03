@@ -2,12 +2,19 @@
 # AetherChests 主配置文件
 # 适配 Paper & Folia 1.21.4+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
 # ==============================================================================
-config-version: 2
+config-version: 3
 
 locale: "zh_CN"
 
+commands:
+  primary: "aetherchests"
+  aliases:
+    - "ac"
+  description: "AetherChests management command"
+  max-give-amount: 2304
+
 database:
-  # 支持: SQLITE / MYSQL / MARIADB
+  # 支持: SQLITE / MYSQL / MARIADB / POSTGRESQL
   type: SQLITE
   file: "data/storage.db"
   host: "127.0.0.1"
@@ -21,6 +28,16 @@ database:
   max-pool-size: 8
   # 定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在区块卸载和关服时保存）
   auto-save-interval-ticks: 1200
+  # 高级 HikariCP / SQLite 调优参数（通常保持默认即可）
+  # connection-timeout-ms: 10000
+  # max-lifetime-ms: 1800000
+  # idle-timeout-ms: 600000
+  # keepalive-time-ms: 0
+  # minimum-idle: -1
+  # leak-detection-threshold-ms: 30000
+  # sqlite-journal-mode: WAL
+  # sqlite-busy-timeout-ms: 5000
+  # ssl-mode: ""
 
 settings:
   # 吸取箱允许吸取的最大掉落物 pickupDelay（原版 32767 表示永久不可拾取）
@@ -46,6 +63,40 @@ settings:
   # 是否允许在任意特殊箱子的六个邻格（上、下、前、后、左、右）内再放置特殊箱子
   # true = 允许紧邻摆放（仍会自动阻止水平箱子合并为大箱子）；false = 禁止在已有特殊箱子邻格再放置特殊箱子
   allow-adjacent-special-chests: true
+  # 破坏超大存储单元时每 tick 最多生成的掉落物品组数（防卡顿）
+  max-raw-stacks-per-tick: 64
+  # 是否免疫爆炸 / 实体破坏 / 火焰烧毁
+  explode-proof: false
+  entity-change-proof: false
+  fire-proof: true
+  # 创造模式破坏箱子时是否仍掉落内部存储的物品
+  creative-drops-contents: false
+  # 区块加载发现方块丢失时是否自动删除数据库记录（关闭可防数据包加载异常丢数据）
+  auto-remove-orphans: false
+  # 自动吸取掉落物时的粒子特效（格式: 粒子名;数量;偏移;速度，设为 none 禁用）
+  suction-particle: "CLOUD;2;0.05;0.01"
+  # 自动售卖收益播报的最低累计金额门槛（低于此值继续累计暂不打扰）
+  min-sell-notify-amount: 0.0
+  # 单次售卖播报最多显示多少条物品明细
+  max-sell-notify-lines: 10
+  # 破坏非空无限存储单元时是否需要潜行（Shift）防误触
+  require-sneak-break-non-empty-storage: false
+
+# 放置数量上限与世界过滤风控
+limits:
+  world-filter-mode: BLACK_LIST
+  worlds: []
+  max-per-player: 0
+  max-per-chunk: 0
+  max-per-profile: {}
+
+# 第三方联动与保护钩子开关
+hooks:
+  vault-enabled: true
+  prefer-sell-command: false
+  protection-enabled: true
+  excluded-protection-plugins:
+    - "CraftEngine"
 
 # CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）
 craftengine:
@@ -77,6 +128,11 @@ linked-chest:
   require-parent-container-permission: true
   # 是否仅允许父箱主人放置已绑定的链接箱（与目标地点领地/空岛建造权限同时生效）
   owner-only-place: true
+  # 单个父箱允许绑定的最大子链接箱数（0=不限）、最大距离（0=不限）、跨世界开关、销毁时是否掉落物品
+  max-children-per-parent: 0
+  max-distance: 0
+  allow-cross-world: true
+  drop-on-destroy: true
   # 左键绑定父箱后，手中已绑定链接箱物品的展示配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
   bound-item:
     name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)"
@@ -86,3 +142,38 @@ linked-chest:
       - "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})"
       - "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
     glow: true
+    # 可选定制绑定态手持外观（留空继承原物品材质与模型）
+    # material: ENDER_CHEST
+    # item-model: "minecraft:ender_chest"
+    # custom-model-data: 1001
+  # 绑定/解绑操作方式: LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE
+  bind-trigger: LEFT_CLICK
+  unbind-trigger: NONE
+  allow-rebind: true
+
+# 数字简化与货币格式配置（统一应用于全息图、GUI 与售卖收益播报）
+number-format:
+  locale: "en_US"
+  compact: true
+  precision: 2
+  rounding-mode: HALF_UP
+  compact-step: 1000
+  compact-suffixes: ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc"]
+  currency-symbol: ""
+  currency-prefix: true
+  currency-separator: ""
+
+# 交互与事件音效配置（格式: 音效名;音源;音量;音调，设为 none 静音或保持原版）
+sounds:
+  chest-place: "none"
+  chest-break: "none"
+  link-bind: "entity.experience_orb.pickup;PLAYER;0.8;1.2"
+  link-unbind: "block.lever.click;PLAYER;0.8;0.8"
+  storage-deposit: "none"
+  storage-withdraw: "none"
+  storage-wrong-item: "entity.villager.no;PLAYER;0.7;1.0"
+  storage-full: "block.note_block.bass;PLAYER;0.7;0.8"
+  page-turn: "ui.button.click;PLAYER;0.6;1.2"
+  auto-sell: "none"
+  chest-open: "none"
+  chest-close: "none"

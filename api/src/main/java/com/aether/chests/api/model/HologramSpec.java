@@ -50,8 +50,75 @@ public record HologramSpec(
         boolean ownerPlaceholders,
         @Nullable String staticLinesJson,
         @Nullable String staticEmptyLinesJson,
-        @Nullable String staticInvalidatedLinesJson
+        @Nullable String staticInvalidatedLinesJson,
+        byte iconMode,
+        int blockLight,
+        int skyLight,
+        float textScaleY,
+        float textScaleZ,
+        float yaw,
+        float pitch,
+        double viewDistance
 ) {
+
+    public enum IconMode {
+        FIRST_ITEM,
+        MOST_ABUNDANT,
+        FIXED
+    }
+
+    public HologramSpec(
+            boolean enabled,
+            boolean overrideParent,
+            long refreshIntervalTicks,
+            double offsetX,
+            double offsetY,
+            double offsetZ,
+            byte billboard,
+            float textScale,
+            int lineWidth,
+            int backgroundColor,
+            byte textOpacity,
+            byte styleFlags,
+            float viewRange,
+            boolean iconEnabled,
+            double iconOffsetX,
+            double iconOffsetY,
+            double iconOffsetZ,
+            float iconScale,
+            byte iconBillboard,
+            byte iconDisplayTransform,
+            boolean hideIconWhenEmpty,
+            @Nullable Material emptyIconMaterial,
+            List<String> lines,
+            List<String> emptyLines,
+            List<String> invalidatedLines,
+            boolean dynamicPlaceholders,
+            boolean storageUnitPlaceholders,
+            boolean containerPlaceholders,
+            boolean salesPlaceholders,
+            boolean ownerPlaceholders,
+            @Nullable String staticLinesJson,
+            @Nullable String staticEmptyLinesJson,
+            @Nullable String staticInvalidatedLinesJson
+    ) {
+        this(
+                enabled, overrideParent, refreshIntervalTicks,
+                offsetX, offsetY, offsetZ, billboard, textScale, lineWidth, backgroundColor, textOpacity,
+                styleFlags, viewRange, iconEnabled, iconOffsetX, iconOffsetY, iconOffsetZ, iconScale,
+                iconBillboard, iconDisplayTransform, hideIconWhenEmpty, emptyIconMaterial,
+                lines, emptyLines, invalidatedLines, dynamicPlaceholders,
+                storageUnitPlaceholders, containerPlaceholders, salesPlaceholders, ownerPlaceholders,
+                staticLinesJson, staticEmptyLinesJson, staticInvalidatedLinesJson,
+                (byte) 0, -1, -1, textScale, textScale, 0.0f, 0.0f, -1.0
+        );
+    }
+
+    public IconMode resolvedIconMode() {
+        int idx = iconMode & 0xFF;
+        IconMode[] values = IconMode.values();
+        return idx < values.length ? values[idx] : IconMode.FIRST_ITEM;
+    }
 
     private static final String[] STORAGE_UNIT_TOKENS = {
             "{item_name}", "<item_name>",
@@ -151,6 +218,55 @@ public record HologramSpec(
             List<String> invalidatedLines,
             Function<String, Component> componentRenderer
     ) {
+        return compile(
+                enabled, overrideParent, refreshIntervalTicks,
+                offsetX, offsetY, offsetZ, billboard, textScale, lineWidth, backgroundColor, textOpacity,
+                shadow, seeThrough, defaultBackground, alignment, viewRange,
+                iconEnabled, iconOffsetX, iconOffsetY, iconOffsetZ, iconScale, iconBillboard, iconDisplayTransform,
+                hideIconWhenEmpty, emptyIconMaterial, lines, emptyLines, invalidatedLines, componentRenderer,
+                IconMode.FIRST_ITEM, -1, -1, textScale, textScale, 0.0f, 0.0f, -1.0
+        );
+    }
+
+    public static HologramSpec compile(
+            boolean enabled,
+            boolean overrideParent,
+            long refreshIntervalTicks,
+            double offsetX,
+            double offsetY,
+            double offsetZ,
+            Display.Billboard billboard,
+            float textScale,
+            int lineWidth,
+            int backgroundColor,
+            byte textOpacity,
+            boolean shadow,
+            boolean seeThrough,
+            boolean defaultBackground,
+            TextDisplay.TextAlignment alignment,
+            float viewRange,
+            boolean iconEnabled,
+            double iconOffsetX,
+            double iconOffsetY,
+            double iconOffsetZ,
+            float iconScale,
+            Display.Billboard iconBillboard,
+            ItemDisplay.ItemDisplayTransform iconDisplayTransform,
+            boolean hideIconWhenEmpty,
+            @Nullable Material emptyIconMaterial,
+            List<String> lines,
+            List<String> emptyLines,
+            List<String> invalidatedLines,
+            Function<String, Component> componentRenderer,
+            IconMode iconMode,
+            int blockLight,
+            int skyLight,
+            float textScaleY,
+            float textScaleZ,
+            float yaw,
+            float pitch,
+            double viewDistance
+    ) {
         if (!enabled) {
             return new HologramSpec(
                     false, overrideParent, refreshIntervalTicks,
@@ -162,7 +278,9 @@ public record HologramSpec(
                     hideIconWhenEmpty, emptyIconMaterial,
                     List.of(), List.of(), List.of(),
                     false, false, false, false, false,
-                    null, null, null
+                    null, null, null,
+                    (byte) (iconMode != null ? iconMode.ordinal() : 0),
+                    blockLight, skyLight, textScaleY, textScaleZ, yaw, pitch, viewDistance
             );
         }
 
@@ -243,7 +361,15 @@ public record HologramSpec(
                 linesOwner || emptyOwner || invOwner,
                 staticMain,
                 staticEmpty,
-                staticInv
+                staticInv,
+                (byte) (iconMode != null ? iconMode.ordinal() : 0),
+                blockLight,
+                skyLight,
+                textScaleY > 0.0f ? textScaleY : textScale,
+                textScaleZ > 0.0f ? textScaleZ : textScale,
+                yaw,
+                pitch,
+                viewDistance
         );
     }
 

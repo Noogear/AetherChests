@@ -8,7 +8,8 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.ChestManager;
 import com.aether.chests.chest.LinkedAetherChest;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.chests.chest.StorageUnitChest;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.chests.util.ItemUtil;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
@@ -105,7 +106,7 @@ public final class BlockListener implements Listener {
         if (profile != null) {
             AbstractAetherChest parent = null;
             if (profile.chestType() == ChestType.LINKED_CHEST && !profile.carrier().overrideParentBlock()) {
-                BlockPosKey parentPos = plugin.getChestManager().resolveLinkedParentFromItem(event.getItemInHand());
+                BlockPos parentPos = plugin.getChestManager().resolveLinkedParentFromItem(event.getItemInHand());
                 if (parentPos != null) {
                     parent = plugin.getChestManager().acquireSharedParent(parentPos);
                 }
@@ -155,18 +156,22 @@ public final class BlockListener implements Listener {
         }
 
         Player player = event.getPlayer();
+        if (!plugin.getChestManager().validateChestPlacement(player, placed.getLocation(), profile)) {
+            event.setCancelled(true);
+            return;
+        }
         if (profile.chestType() == ChestType.LINKED_CHEST) {
-            BlockPosKey parentPos = plugin.getChestManager().resolveLinkedParentFromItem(event.getItemInHand());
+            BlockPos parentPos = plugin.getChestManager().resolveLinkedParentFromItem(event.getItemInHand());
             if (parentPos == null) {
                 event.setCancelled(true);
                 plugin.getMessageService().send(player, "linked.unbound");
                 return;
             }
-            BlockPosKey placedPos = BlockPosKey.of(placed.getLocation());
+            BlockPos placedPos = BlockPos.of(placed.getLocation());
             AbstractAetherChest parent = placedPos.equals(parentPos)
                     ? null
                     : plugin.getChestManager().acquireSharedParent(parentPos);
-            if (!plugin.getChestManager().validateLinkedChestPlacement(player, parent)) {
+            if (!plugin.getChestManager().validateLinkedChestPlacement(player, placed.getLocation(), parent)) {
                 event.setCancelled(true);
                 return;
             }
@@ -182,7 +187,7 @@ public final class BlockListener implements Listener {
                     false
             );
         } else {
-            plugin.getChestManager().createAndPlaceChest(
+            AbstractAetherChest created = plugin.getChestManager().createAndPlaceChest(
                     player.getUniqueId(),
                     player.getName(),
                     placed.getLocation(),
@@ -191,6 +196,11 @@ public final class BlockListener implements Listener {
                     player.getLocation().getPitch(),
                     false
             );
+            plugin.getChestManager().restoreContentsFromItem(created, event.getItemInHand());
+        }
+        var placeSound = plugin.getPluginConfig().sounds().chestPlace();
+        if (!placeSound.isSilent()) {
+            placeSound.playAt(placed.getWorld(), placed.getLocation().add(0.5, 0.5, 0.5));
         }
         plugin.getMessageService().send(
                 player,
@@ -240,7 +250,7 @@ public final class BlockListener implements Listener {
 
         event.setCancelled(true);
 
-        BlockPosKey parentPos = null;
+        BlockPos parentPos = null;
         AbstractAetherChest parent = null;
         if (profile.chestType() == ChestType.LINKED_CHEST) {
             parentPos = plugin.getChestManager().resolveLinkedParentFromItem(handItem);
@@ -262,12 +272,16 @@ public final class BlockListener implements Listener {
             return;
         }
 
+        if (!plugin.getChestManager().validateChestPlacement(player, targetBlock.getLocation(), profile)) {
+            return;
+        }
+
         if (profile.chestType() == ChestType.LINKED_CHEST) {
-            BlockPosKey targetPos = BlockPosKey.of(targetBlock.getLocation());
+            BlockPos targetPos = BlockPos.of(targetBlock.getLocation());
             parent = targetPos.equals(parentPos)
                     ? null
                     : plugin.getChestManager().acquireSharedParent(parentPos);
-            if (!plugin.getChestManager().validateLinkedChestPlacement(player, parent)) {
+            if (!plugin.getChestManager().validateLinkedChestPlacement(player, targetBlock.getLocation(), parent)) {
                 return;
             }
         }
@@ -365,7 +379,7 @@ public final class BlockListener implements Listener {
                     true
             );
         } else {
-            plugin.getChestManager().createAndPlaceChest(
+            AbstractAetherChest created = plugin.getChestManager().createAndPlaceChest(
                     player.getUniqueId(),
                     player.getName(),
                     targetLoc,
@@ -374,6 +388,11 @@ public final class BlockListener implements Listener {
                     pitch,
                     true
             );
+            plugin.getChestManager().restoreContentsFromItem(created, handItem);
+        }
+        var placeSound = plugin.getPluginConfig().sounds().chestPlace();
+        if (!placeSound.isSilent()) {
+            placeSound.playAt(world, targetLoc.clone().add(0.5, 0.5, 0.5));
         }
 
         plugin.getMessageService().send(
@@ -396,15 +415,22 @@ public final class BlockListener implements Listener {
 
         event.setCancelled(true);
         Player player = event.getPlayer();
+        if (chest instanceof StorageUnitChest storage
+                && !storage.isNativeEmpty()
+                && plugin.getPluginConfig().settings().requireSneakBreakNonEmptyStorage()
+                && !player.isSneaking()
+                && !player.hasPermission("aetherchests.bypass.break-protect")) {
+            plugin.getMessageService().send(player, "storage.sneak-to-break");
+            return;
+        }
         ChestProfile profile = chest.getProfile();
 
         if (player.getGameMode() != GameMode.CREATIVE) {
             ItemStack droppedChest = chest instanceof LinkedAetherChest
                     ? plugin.getChestManager().createUnboundLinkedChestItem(profile, 1)
                     : plugin.getChestManager().createChestItem(profile, 1);
-            boolean autoCollect = chest instanceof LinkedAetherChest
-                    ? false
-                    : profile.interaction().autoCollect();
+            plugin.getChestManager().embedContentsOnBreak(chest, droppedChest);
+            boolean autoCollect = profile.interaction().autoCollect();
             ItemUtil.dropOrCollect(
                     player,
                     List.of(droppedChest),
@@ -418,6 +444,10 @@ public final class BlockListener implements Listener {
         plugin.getChestManager().removeChest(chest);
         block.setType(Material.AIR);
 
+        var breakSound = plugin.getPluginConfig().sounds().chestBreak();
+        if (!breakSound.isSilent()) {
+            breakSound.playAt(block.getWorld(), block.getLocation().add(0.5, 0.5, 0.5));
+        }
         plugin.getMessageService().send(
                 player,
                 "chest.broken",
@@ -455,6 +485,10 @@ public final class BlockListener implements Listener {
         if (chest == null) {
             return;
         }
+        if (plugin.getPluginConfig().settings().entityChangeProof()) {
+            event.setCancelled(true);
+            return;
+        }
         destroyChestByEnvironment(chest, block, 100);
     }
 
@@ -464,13 +498,21 @@ public final class BlockListener implements Listener {
         if (!ItemUtil.isContainerMaterial(block.getType())) {
             return;
         }
-        if (plugin.getChestManager().getChest(block.getLocation()) != null) {
+        AbstractAetherChest chest = plugin.getChestManager().getChest(block.getLocation());
+        if (chest == null) {
+            return;
+        }
+        if (plugin.getPluginConfig().settings().fireProof()) {
             event.setCancelled(true);
+        } else {
+            destroyChestByEnvironment(chest, block, 100);
         }
     }
 
     private void handleExplosionBlocks(List<Block> blockList) {
-        int dropChance = plugin.getPluginConfig().settings().explodeDropChance();
+        var settings = plugin.getPluginConfig().settings();
+        boolean explodeProof = settings.explodeProof();
+        int dropChance = settings.explodeDropChance();
 
         for (Block block : List.copyOf(blockList)) {
             if (!ItemUtil.isContainerMaterial(block.getType()) || plugin.getCarrierBridge().isCustomChestBlock(block)) {
@@ -482,6 +524,9 @@ public final class BlockListener implements Listener {
             }
 
             blockList.remove(block);
+            if (explodeProof) {
+                continue;
+            }
             destroyChestByEnvironment(chest, block, dropChance);
             block.setType(Material.AIR);
         }

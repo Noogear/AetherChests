@@ -4,8 +4,10 @@ import com.aether.chests.api.AetherChestsAPI;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.hook.StackerProvider;
 import com.aether.chests.api.model.ChestProfile;
+import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.sell.EconomyDepositProvider;
 import com.aether.chests.api.sell.PriceProvider;
+import com.aether.item.CustomItemRegistry;
 import com.aether.command.AetherCommandRegistrar;
 import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
@@ -109,7 +111,14 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     public void onEnable() {
         this.scheduler = new AetherScheduler(this);
         ConfigManager configManager = PluginConfig.createConfigManager();
-        this.messageService = MessageBundle.loadDefault(configManager, getDataFolder().toPath(), PaperDiagnostics.resourceProvider(this), null);
+        this.messageService = MessageBundle.loadDefault(
+                configManager,
+                getDataFolder().toPath(),
+                PaperDiagnostics.resourceProvider(this),
+                "zh_CN",
+                "lang/zh_CN.yml",
+                "lang/en_US.yml"
+        );
         PaperDiagnostics.flush(messageService.diagnostics(), getComponentLogger());
         this.pluginConfig = new PluginConfig(configManager, this, messageService);
         this.messageService.setDefaultLocale(Locale.forLanguageTag(AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')));
@@ -154,6 +163,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         refreshConfiguredStackerProvider();
 
         AetherChestsAPI.registerProvider(this);
+        ItemMatcher.setCustomItemPredicate(CustomItemRegistry::matches);
 
         PluginManager pm = Bukkit.getPluginManager();
         pm.registerEvents(new BlockListener(this), this);
@@ -212,6 +222,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (!initialized) {
             return;
         }
+        ItemMatcher.setCustomItemPredicate(null);
         AetherChestsAPI.unregisterProvider();
         DeferredPluginHook.detachAll(this);
         sellNotifierService.stop();
@@ -237,6 +248,21 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     public PluginConfig getPluginConfig() {
         return pluginConfig;
+    }
+
+    /**
+     * Plays a configured open/close sound if set; returns {@code false} to let vanilla sound play.
+     */
+    public boolean playConfiguredChestSound(boolean opening, org.bukkit.World world, double x, double y, double z) {
+        if (pluginConfig == null || world == null) {
+            return false;
+        }
+        var sound = opening ? pluginConfig.sounds().chestOpen() : pluginConfig.sounds().chestClose();
+        if (sound.isSilent()) {
+            return false;
+        }
+        sound.playAt(world, x, y, z);
+        return true;
     }
 
     public NmsPlatformBridge getNmsBridge() {

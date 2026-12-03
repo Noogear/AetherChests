@@ -34,8 +34,10 @@ permissions:
       aetherchests.give: true
       aetherchests.info: true
       aetherchests.list: true
+      aetherchests.notify: true
       aetherchests.reload: true
       aetherchests.save: true
+      aetherchests.status: true
   aetherchests.give:
     description: 给予玩家自定义特殊箱子
     default: op
@@ -45,14 +47,26 @@ permissions:
   aetherchests.list:
     description: 查看已加载的箱子模板列表
     default: op
+  aetherchests.notify:
+    description: 切换个人自动售卖收益汇总提示
+    default: true
   aetherchests.reload:
     description: 热重载 AetherChests 配置与语言文件
     default: op
   aetherchests.save:
     description: 手动将脏数据异步写入数据库
     default: op
+  aetherchests.status:
+    description: 查看 AetherChests 运行状态统计
+    default: op
   aetherchests.bypass.owner:
     description: 绕过链接箱所有者校验
+    default: false
+  aetherchests.bypass.limit:
+    description: 绕过特殊箱子放置数量上限限制
+    default: false
+  aetherchests.bypass.break-protect:
+    description: 绕过破坏非空存储单元时的潜行二次确认
     default: false
   aetherchests.bypass.protection:
     description: 绕过 AetherChests 的领地与空岛保护检测

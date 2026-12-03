@@ -1,20 +1,17 @@
 package com.aether.chests.storage;
 
-import com.aether.config.common.DatabaseConfigSection;
-
-import com.aether.config.core.AetherDataLayout;
-
 import com.aether.database.AetherDatabase;
 import com.aether.database.DatabaseConfig;
 import com.aether.database.DatabaseType;
 import com.aether.database.SchemaMigration;
 import com.aether.database.SchemaMigrator;
 import com.aether.database.SqlDialect;
+import com.aether.loop.BackgroundIoExecutor;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.config.PluginConfig;
-import com.aether.chests.util.BlockPosKey;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -30,7 +27,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import com.aether.runtime.executor.BackgroundIoExecutor;
 import java.util.logging.Level;
 
 /**
@@ -52,26 +48,8 @@ public final class DatabaseService {
     }
 
     public void initialize() throws SQLException {
-        DatabaseConfigSection db = config.database();
-        String sqliteFile = (db.file() != null && !db.file().isBlank())
-                ? db.file()
-                : AetherDataLayout.DEFAULT_SQLITE_FILE;
-
-        DatabaseConfig libConfig = DatabaseConfig.from(
-                db.normalizedType(),
-                sqliteFile,
-                db.host(),
-                db.port(),
-                db.database(),
-                db.username(),
-                db.password(),
-                db.tablePrefix(),
-                db.useSsl(),
-                db.allowPublicKeyRetrieval(),
-                db.maxPoolSize(),
-                "ac_"
-        );
-        this.databaseType = libConfig.type();
+        DatabaseConfig libConfig = config.database().withDefaultPrefix("aetherchests_");
+        this.databaseType = libConfig.databaseType();
         this.database = new AetherDatabase(plugin.getDataFolder().toPath(), libConfig, "AetherChestsPool");
         this.tableName = database.table("chests");
         this.dbExecutor = databaseType == DatabaseType.SQLITE
@@ -180,8 +158,8 @@ public final class DatabaseService {
         ));
     }
 
-    public Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loadAllUnloaded() throws SQLException {
-        Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> byChunk = new ConcurrentHashMap<>();
+    public Map<ChunkKey, Map<BlockPos, UnloadedChestData>> loadAllUnloaded() throws SQLException {
+        Map<ChunkKey, Map<BlockPos, UnloadedChestData>> byChunk = new ConcurrentHashMap<>();
         List<String> invalidLocations = new ArrayList<>();
 
         String sql = "SELECT location, placer, placer_name, profile_id, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state FROM " + tableName;
@@ -190,15 +168,15 @@ public final class DatabaseService {
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String locRaw = rs.getString("location");
-                    BlockPosKey pos;
+                    BlockPos pos;
                     try {
-                        pos = BlockPosKey.deserialize(locRaw);
+                        pos = BlockPos.deserialize(locRaw);
                     } catch (Exception ex) {
                         plugin.getLogger().warning("Skipping malformed chest location in DB: " + locRaw);
                         continue;
                     }
 
-                    if (false && Bukkit.getWorld(pos.worldName()) == null) {
+                    if (false && Bukkit.getWorld(pos.world()) == null) {
                         invalidLocations.add(locRaw);
                         continue;
                     }
@@ -217,13 +195,13 @@ public final class DatabaseService {
                     BigInteger storageAmount = parseBigInt(rs.getString("storage_amount"), BigInteger.ZERO);
                     BigInteger storageMax = parseBigInt(rs.getString("storage_max_amount"),
                             profile.chestType() == ChestType.STORAGE_UNIT ? profile.storage().maxAmount() : BigInteger.valueOf(-1));
-                    BlockPosKey linkedParent = parseOptionalPos(rs.getString("linked_parent"));
+                    BlockPos linkedParent = parseOptionalPos(rs.getString("linked_parent"));
                     LinkState linkState = LinkState.fromOrdinal(rs.getInt("linked_state"));
 
                     UnloadedChestData data = new UnloadedChestData(
                             pos, placer, placerName, profile, pagesData, storageItem, storageAmount, storageMax, linkedParent, linkState
                     );
-                    byChunk.computeIfAbsent(pos.toChunkKey(), k -> new ConcurrentHashMap<>()).put(pos, data);
+                    byChunk.computeIfAbsent(pos.chunkKey(), k -> new ConcurrentHashMap<>()).put(pos, data);
                 }
             }
         });
@@ -261,10 +239,10 @@ public final class DatabaseService {
             database.executeTransaction(conn -> {
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     for (ChestSnapshot s : snapshots) {
-                        BlockPosKey pos = s.position();
-                        ChunkKey chunk = pos.toChunkKey();
+                        BlockPos pos = s.position();
+                        ChunkKey chunk = pos.chunkKey();
                         ps.setString(1, pos.serialize());
-                        ps.setString(2, pos.worldName());
+                        ps.setString(2, pos.world());
                         ps.setInt(3, chunk.chunkX());
                         ps.setInt(4, chunk.chunkZ());
                         ps.setString(5, s.placerUuid());
@@ -288,7 +266,7 @@ public final class DatabaseService {
         }
     }
 
-    public CompletableFuture<Void> deleteAsync(BlockPosKey pos) {
+    public CompletableFuture<Void> deleteAsync(BlockPos pos) {
         return deleteBatchAsync(List.of(pos.serialize()));
     }
 
@@ -320,12 +298,12 @@ public final class DatabaseService {
         }
     }
 
-    private static BlockPosKey parseOptionalPos(String raw) {
+    private static BlockPos parseOptionalPos(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         try {
-            return BlockPosKey.deserialize(raw);
+            return BlockPos.deserialize(raw);
         } catch (Exception ignored) {
             return null;
         }

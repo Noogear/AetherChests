@@ -4,6 +4,7 @@ import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.chest.StorageChest;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.HologramSpec;
+import com.aether.chests.api.model.StorageUnitGuiSpec;
 import com.aether.chests.config.MainConfig;
 import com.aether.chests.platform.BlockEntityHandle;
 import com.aether.chests.platform.NativeItemTemplate;
@@ -12,7 +13,6 @@ import com.aether.chests.platform.PageContainer;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
 import net.kyori.adventure.text.Component;
@@ -70,6 +70,10 @@ final class StorageUnitInteractionHandler {
 
         if (rawSlot >= 0 && rawSlot < StorageUnitChest.GUI_SIZE && rawSlot != StorageUnitChest.INTERACT_SLOT) {
             event.setCancelled(true);
+            StorageUnitGuiSpec.QuickButtonSpec btn = storage.getProfile().visuals().gui().quickButtons().get(rawSlot);
+            if (btn != null && btn.action() != StorageUnitGuiSpec.ButtonAction.NONE) {
+                handleQuickButtonAction(plugin, player, storage, btn.action(), afterMutation);
+            }
             return;
         }
         if (click == ClickType.DOUBLE_CLICK || click == ClickType.CREATIVE
@@ -104,6 +108,7 @@ final class StorageUnitInteractionHandler {
                 updated.setAmount(remaining);
                 event.setCurrentItem(updated);
             }
+            plugin.getPluginConfig().sounds().storageDeposit().play(player);
             if (afterMutation != null) {
                 afterMutation.run();
             }
@@ -130,6 +135,7 @@ final class StorageUnitInteractionHandler {
                     updated.setAmount(remaining);
                     event.getView().setCursor(updated);
                 }
+                plugin.getPluginConfig().sounds().storageDeposit().play(player);
                 if (afterMutation != null) {
                     afterMutation.run();
                 }
@@ -146,6 +152,7 @@ final class StorageUnitInteractionHandler {
                             storage.depositUpTo(withdrawn, notAdded);
                         }
                     }
+                    plugin.getPluginConfig().sounds().storageWithdraw().play(player);
                     if (afterMutation != null) {
                         afterMutation.run();
                     }
@@ -155,11 +162,79 @@ final class StorageUnitInteractionHandler {
                 org.bukkit.inventory.ItemStack withdrawn = storage.withdrawUpTo(wantTake);
                 if (withdrawn != null) {
                     event.getView().setCursor(withdrawn);
+                    plugin.getPluginConfig().sounds().storageWithdraw().play(player);
                     if (afterMutation != null) {
                         afterMutation.run();
                     }
                 }
             }
+        }
+    }
+
+    private static void handleQuickButtonAction(
+            AetherChestsPlugin plugin,
+            Player player,
+            StorageUnitChest storage,
+            StorageUnitGuiSpec.ButtonAction action,
+            @Nullable Runnable afterMutation
+    ) {
+        switch (action) {
+            case DEPOSIT_ALL -> {
+                var snap = storage.captureSnapshot();
+                if (snap.storedItem().isEmpty() && snap.amount().signum() <= 0) {
+                    return;
+                }
+                var inv = player.getInventory();
+                long totalDeposited = 0L;
+                for (int slot = 0; slot < 36; slot++) {
+                    ItemStack stack = inv.getItem(slot);
+                    if (ItemUtil.isEmpty(stack)) {
+                        continue;
+                    }
+                    int added = storage.depositUpTo(stack, stack.getAmount());
+                    if (added > 0) {
+                        totalDeposited += added;
+                        int rem = stack.getAmount() - added;
+                        inv.setItem(slot, rem <= 0 ? null : stack.asQuantity(rem));
+                    }
+                }
+                if (totalDeposited > 0L) {
+                    plugin.getPluginConfig().sounds().storageDeposit().play(player);
+                    plugin.getMessageService().send(player, "storage.deposited-all",
+                            Placeholder.unparsed("amount", String.valueOf(totalDeposited)));
+                } else {
+                    plugin.getPluginConfig().sounds().storageFull().play(player);
+                }
+            }
+            case TOGGLE_ITEM_LOCK -> {
+                boolean locked = storage.toggleItemLock();
+                plugin.getPluginConfig().sounds().pageTurn().play(player);
+                plugin.getMessageService().send(player, locked ? "storage.item-locked" : "storage.item-unlocked");
+            }
+            case TOGGLE_VOID_EXCESS -> {
+                boolean voidOn = storage.toggleVoidExcess();
+                plugin.getPluginConfig().sounds().pageTurn().play(player);
+                plugin.getMessageService().send(player, voidOn ? "storage.void-excess-on" : "storage.void-excess-off");
+            }
+            case STATS -> {
+                var snap = storage.captureSnapshot();
+                String itemLabel = snap.storedItem().isEmpty()
+                        ? plugin.getMessageService().raw("storage.empty-item-name")
+                        : "";
+                plugin.getPluginConfig().sounds().pageTurn().play(player);
+                plugin.getMessageService().send(player, "storage.stats",
+                        Placeholder.component("item", snap.storedItem().isEmpty()
+                                ? Component.text(itemLabel.isEmpty() ? "-" : itemLabel)
+                                : StorageUnitChest.resolveItemName(snap.storedItem())),
+                        Placeholder.unparsed("amount_exact", NumberFormatUtil.formatExact(snap.amount())),
+                        Placeholder.unparsed("amount_formatted", plugin.getPluginConfig().formatCompactAmount(snap.amount())),
+                        Placeholder.unparsed("max_amount", StorageUnitChest.formatMaxAmount(plugin, snap.maxAmount())));
+            }
+            case NONE -> {
+            }
+        }
+        if (afterMutation != null) {
+            afterMutation.run();
         }
     }
 

@@ -20,6 +20,13 @@ public interface PageContainer {
 
     int getSize();
 
+    default int getUsableSize() {
+        return getSize();
+    }
+
+    default void setUsableSize(int usableSize) {
+    }
+
     Component getTitle();
 
     void setTitle(Component title);

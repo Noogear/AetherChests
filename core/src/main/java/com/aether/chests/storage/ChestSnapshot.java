@@ -1,14 +1,14 @@
 package com.aether.chests.storage;
 
 import com.aether.chests.api.chest.ChestType;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * Immutable snapshot taken lock-free so database serialization/writes happen off-thread.
  */
 public record ChestSnapshot(
-        BlockPosKey position,
+        BlockPos position,
         String placerUuid,
         @Nullable String placerName,
         String profileId,
@@ -17,7 +17,7 @@ public record ChestSnapshot(
         byte[] storageItemData,
         String storageAmount,
         String storageMaxAmount,
-        @Nullable BlockPosKey linkedParent,
+        @Nullable BlockPos linkedParent,
         LinkState linkState
 ) {
 }

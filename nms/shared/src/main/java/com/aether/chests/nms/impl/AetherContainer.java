@@ -44,6 +44,7 @@ public final class AetherContainer implements Container, PageContainer {
     private final CraftAetherInventory bukkitInventory;
     private volatile Component title;
     private volatile int maxStack = 64;
+    private volatile int usableSize;
     private InventoryHolder bukkitHolder;
 
     public AetherContainer(AbstractAetherChest chest, int pageIndex, int size, Component title) {
@@ -54,6 +55,7 @@ public final class AetherContainer implements Container, PageContainer {
         Arrays.fill(this.slots, ItemStack.EMPTY);
         this.itemsView = createSlotView(this.slots);
         this.title = title == null ? Component.empty() : title;
+        this.usableSize = size;
         this.bukkitInventory = new CraftAetherInventory(this);
     }
 
@@ -64,6 +66,7 @@ public final class AetherContainer implements Container, PageContainer {
             ItemStack[] sharedSlots,
             NonNullList<ItemStack> sharedItemsView,
             int maxStack,
+            int usableSize,
             Component title
     ) {
         this.chest = ownerChest;
@@ -72,6 +75,7 @@ public final class AetherContainer implements Container, PageContainer {
         this.slots = sharedSlots;
         this.itemsView = sharedItemsView;
         this.maxStack = maxStack;
+        this.usableSize = usableSize;
         this.title = title == null ? Component.empty() : title;
         this.bukkitInventory = new CraftAetherInventory(this);
     }
@@ -115,6 +119,7 @@ public final class AetherContainer implements Container, PageContainer {
                 source.slots,
                 source.itemsView,
                 source.maxStack,
+                source.usableSize,
                 title
         );
     }
@@ -132,6 +137,16 @@ public final class AetherContainer implements Container, PageContainer {
     @Override
     public int getSize() {
         return slots.length;
+    }
+
+    @Override
+    public int getUsableSize() {
+        return usableSize;
+    }
+
+    @Override
+    public void setUsableSize(int usableSize) {
+        this.usableSize = Math.max(0, Math.min(slots.length, usableSize));
     }
 
     @Override
@@ -191,7 +206,8 @@ public final class AetherContainer implements Container, PageContainer {
      * @return number of items actually absorbed
      */
     public int tryInsertNms(ItemStack sourceTemplate, int requestedAmount) {
-        if (sourceTemplate == null || sourceTemplate.isEmpty() || requestedAmount <= 0 || slots.length == 0) {
+        int limit = usableSize;
+        if (sourceTemplate == null || sourceTemplate.isEmpty() || requestedAmount <= 0 || limit <= 0) {
             return 0;
         }
         int remaining = requestedAmount;
@@ -201,7 +217,7 @@ public final class AetherContainer implements Container, PageContainer {
         if (slotLimit > 1) {
             int firstEmptySlot = -1;
             // Pass 1: merge into existing partial stacks while locating the first empty slot.
-            for (int slot = 0; slot < slots.length && remaining > 0; slot++) {
+            for (int slot = 0; slot < limit && remaining > 0; slot++) {
                 for (;;) {
                     ItemStack existing = (ItemStack) SLOTS_VH.getVolatile(slots, slot);
                     if (existing.isEmpty()) {
@@ -235,7 +251,7 @@ public final class AetherContainer implements Container, PageContainer {
         }
 
         // Pass 2: occupy empty slots starting from the first observed empty slot.
-        for (int slot = pass2Start; slot < slots.length && remaining > 0; slot++) {
+        for (int slot = pass2Start; slot < limit && remaining > 0; slot++) {
             for (;;) {
                 ItemStack existing = (ItemStack) SLOTS_VH.getVolatile(slots, slot);
                 if (!existing.isEmpty()) {
@@ -270,7 +286,8 @@ public final class AetherContainer implements Container, PageContainer {
             org.bukkit.inventory.ItemStack expectedTemplate,
             int amountToConsume
     ) {
-        if (slot < 0 || slot >= slots.length || amountToConsume <= 0 || ItemUtil.isEmpty(expectedTemplate)) {
+        int limit = usableSize;
+        if (slot < 0 || slot >= limit || amountToConsume <= 0 || ItemUtil.isEmpty(expectedTemplate)) {
             return false;
         }
         ItemStack expectedNms = CraftItemStack.asNMSCopy(expectedTemplate);
@@ -295,7 +312,8 @@ public final class AetherContainer implements Container, PageContainer {
         }
         ItemStack templateNms = (ItemStack) template.nativeStack();
         int remaining = maxToRemove;
-        for (int slot = 0; slot < slots.length && remaining > 0; slot++) {
+        int limit = usableSize;
+        for (int slot = 0; slot < limit && remaining > 0; slot++) {
             for (;;) {
                 ItemStack cur = getSlotVolatile(slot);
                 if (cur.isEmpty() || !ItemStack.isSameItemSameComponents(cur, templateNms)) {
@@ -315,7 +333,8 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public boolean hasOnlyFullOrMaxStacks() {
-        for (int slot = 0; slot < slots.length; slot++) {
+        int limit = usableSize;
+        for (int slot = 0; slot < limit; slot++) {
             ItemStack stack = (ItemStack) SLOTS_VH.getVolatile(slots, slot);
             if (stack.isEmpty() || stack.getCount() < stack.getMaxStackSize()) {
                 return false;
@@ -351,7 +370,7 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public void populateBukkitSlotsSilently(org.bukkit.inventory.ItemStack[] items) {
-        int limit = Math.min(slots.length, items.length);
+        int limit = Math.min(usableSize, items.length);
         for (int slot = 0; slot < limit; slot++) {
             if (!ItemUtil.isEmpty(items[slot])) {
                 setItemSilently(slot, CraftItemStack.asNMSCopy(items[slot]));
@@ -361,7 +380,8 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public void drainAllInto(List<org.bukkit.inventory.ItemStack> target) {
-        for (int slot = 0; slot < slots.length; slot++) {
+        int limit = usableSize;
+        for (int slot = 0; slot < limit; slot++) {
             for (;;) {
                 ItemStack cur = getSlotVolatile(slot);
                 if (cur.isEmpty()) {
@@ -377,8 +397,9 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public org.bukkit.inventory.ItemStack[] snapshotBukkitSlots() {
-        org.bukkit.inventory.ItemStack[] rawPage = new org.bukkit.inventory.ItemStack[slots.length];
-        for (int slot = 0; slot < slots.length; slot++) {
+        int limit = usableSize;
+        org.bukkit.inventory.ItemStack[] rawPage = new org.bukkit.inventory.ItemStack[limit];
+        for (int slot = 0; slot < limit; slot++) {
             ItemStack cur = getSlotVolatile(slot);
             rawPage[slot] = cur.isEmpty() ? null : CraftItemStack.asBukkitCopy(cur);
         }
@@ -387,7 +408,8 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public void collectNonEmptyBukkitSlots(int pageIdx, List<SlotItemSnapshot> out) {
-        for (int slot = 0; slot < slots.length; slot++) {
+        int limit = usableSize;
+        for (int slot = 0; slot < limit; slot++) {
             ItemStack nms = getSlotVolatile(slot);
             if (!nms.isEmpty()) {
                 out.add(new SlotItemSnapshot(pageIdx, slot, CraftItemStack.asBukkitCopy(nms)));
@@ -399,7 +421,8 @@ public final class AetherContainer implements Container, PageContainer {
     public double computeComparatorFillSum() {
         double sum = 0.0;
         int maxCap = getMaxStackSize();
-        for (int slot = 0; slot < slots.length; slot++) {
+        int limitSlots = usableSize;
+        for (int slot = 0; slot < limitSlots; slot++) {
             ItemStack item = getSlotVolatile(slot);
             if (!item.isEmpty()) {
                 int limit = Math.min(maxCap, Math.max(1, item.getMaxStackSize()));
@@ -456,7 +479,8 @@ public final class AetherContainer implements Container, PageContainer {
 
     @Override
     public boolean isEmpty() {
-        for (int i = 0; i < slots.length; i++) {
+        int limit = usableSize;
+        for (int i = 0; i < limit; i++) {
             if (!((ItemStack) SLOTS_VH.getVolatile(slots, i)).isEmpty()) {
                 return false;
             }

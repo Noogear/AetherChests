@@ -8,12 +8,12 @@ import com.aether.chests.chest.LinkedAetherChest;
 import com.aether.chests.chest.RegularAetherChest;
 import com.aether.chests.chest.StorageUnitChest;
 import com.aether.chests.config.MainConfig;
-import com.aether.chests.util.BlockPosKey;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
-import com.aether.common.metrics.SlidingSalesTracker;
+import com.aether.common.metrics.SlidingWindowCounter;
 import com.aether.hologram.ItemHologram;
 import com.aether.hologram.TextHologram;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
@@ -56,11 +56,12 @@ public final class HologramService {
     private final @Nullable AetherChestsPlugin plugin;
     private volatile @Nullable PacketHologramBackend backend;
 
-    private final Map<BlockPosKey, ChestHologramEntry> entriesByPos = new ConcurrentHashMap<>();
+    private final Map<BlockPos, ChestHologramEntry> entriesByPos = new ConcurrentHashMap<>();
     private final Map<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entriesByChunk = new ConcurrentHashMap<>();
     private final Map<UUID, PlayerScanTask> playerTasks = new ConcurrentHashMap<>();
     private final Map<Material, ItemStack> emptyIconTemplates = new ConcurrentHashMap<>();
     private final Object registryLock = new Object();
+    private volatile double maxEntryViewDistance = 0.0;
     private final AtomicLong topologyVersion = new AtomicLong(0L);
 
     private volatile boolean active = false;
@@ -242,7 +243,7 @@ public final class HologramService {
             return;
         }
         HologramSpec spec = resolveEffectiveSpec(chest);
-        BlockPosKey pos = chest.getPosition();
+        BlockPos pos = chest.getPosition();
         if (spec == null) {
             onChestRemoved(pos);
             return;
@@ -259,7 +260,7 @@ public final class HologramService {
         synchronized (registryLock) {
             previous = entriesByPos.remove(pos);
             if (previous != null) {
-                removeFromChunkBucketLocked(pos.toChunkKey(), previous);
+                removeFromChunkBucketLocked(pos.chunkKey(), previous);
             }
         }
         if (previous != null) {
@@ -267,14 +268,18 @@ public final class HologramService {
         }
 
         ChestHologramEntry created = new ChestHologramEntry(this, b, chest, spec, hologramConfig);
+        double entryDist = created.effectiveViewDistance(hologramConfig);
+        if (entryDist > maxEntryViewDistance) {
+            maxEntryViewDistance = entryDist;
+        }
         synchronized (registryLock) {
             entriesByPos.put(pos, created);
-            entriesByChunk.computeIfAbsent(pos.toChunkKey(), ignored -> new CopyOnWriteArrayList<>()).add(created);
+            entriesByChunk.computeIfAbsent(pos.chunkKey(), ignored -> new CopyOnWriteArrayList<>()).add(created);
             topologyVersion.incrementAndGet();
         }
     }
 
-    public void onChestRemoved(BlockPosKey pos) {
+    public void onChestRemoved(BlockPos pos) {
         if (!active || pos == null) {
             return;
         }
@@ -284,7 +289,7 @@ public final class HologramService {
             if (removed == null) {
                 return;
             }
-            removeFromChunkBucketLocked(pos.toChunkKey(), removed);
+            removeFromChunkBucketLocked(pos.chunkKey(), removed);
             topologyVersion.incrementAndGet();
         }
         PacketHologramBackend b = this.backend;
@@ -325,7 +330,7 @@ public final class HologramService {
             for (Iterator<Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>>> it = entriesByChunk.entrySet().iterator();
                  it.hasNext(); ) {
                 Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entry = it.next();
-                if (!worldName.equals(entry.getKey().worldName())) {
+                if (!worldName.equalsIgnoreCase(entry.getKey().worldName())) {
                     continue;
                 }
                 CopyOnWriteArrayList<ChestHologramEntry> bucket = entry.getValue();
@@ -425,15 +430,35 @@ public final class HologramService {
             long curSalesScaled,
             long curSalesItems
     ) {
+        return buildRegularChestTagResolver(
+                null, spec, cfg, compact, empty, totalItems, occupiedSlots,
+                ownerName, placerName, parentDisplayName, curSalesScaled, curSalesItems
+        );
+    }
+
+    static TagResolver buildRegularChestTagResolver(
+            @Nullable AetherChestsPlugin plugin,
+            HologramSpec spec,
+            MainConfig.HologramSettings cfg,
+            boolean compact,
+            boolean empty,
+            long totalItems,
+            int occupiedSlots,
+            @Nullable String ownerName,
+            @Nullable String placerName,
+            @Nullable Component parentDisplayName,
+            long curSalesScaled,
+            long curSalesItems
+    ) {
         TagResolver.Builder builder = TagResolver.builder();
         if (ownerName != null) {
             ChestHologramEntry.addOwnerResolvers(builder, ownerName, placerName != null ? placerName : ownerName, parentDisplayName);
         }
         if (spec.containerPlaceholders()) {
-            ChestHologramEntry.addRegularContainerResolvers(builder, compact, empty, totalItems, occupiedSlots);
+            ChestHologramEntry.addRegularContainerResolvers(builder, plugin, compact, empty, totalItems, occupiedSlots);
         }
         if (spec.salesPlaceholders()) {
-            ChestHologramEntry.addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+            ChestHologramEntry.addSalesResolvers(builder, plugin, cfg, curSalesScaled, curSalesItems, compact);
         }
         return builder.build();
     }
@@ -471,8 +496,9 @@ public final class HologramService {
             int pcx = ((int) Math.floor(px)) >> 4;
             int pcz = ((int) Math.floor(pz)) >> 4;
             MainConfig.HologramSettings cfg = hologramConfig;
-            int chunkRadius = cfg.chunkRadius();
-            double maxDistSq = cfg.viewDistanceSq();
+            double maxDist = Math.max(cfg.viewDistance(), maxEntryViewDistance);
+            int chunkRadius = Math.max(cfg.chunkRadius(), (int) Math.ceil(maxDist / 16.0));
+            double defaultDistSq = cfg.viewDistanceSq();
             long nowMs = System.currentTimeMillis();
 
             for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
@@ -490,7 +516,9 @@ public final class HologramService {
                         double ddx = entry.centerX - px;
                         double ddy = entry.centerY - py;
                         double ddz = entry.centerZ - pz;
-                        if ((ddx * ddx + ddy * ddy + ddz * ddz) <= maxDistSq) {
+                        double entryDist = entry.spec.viewDistance() > 0.0 ? entry.spec.viewDistance() : -1.0;
+                        double limitSq = entryDist > 0.0 ? (entryDist * entryDist) : defaultDistSq;
+                        if ((ddx * ddx + ddy * ddy + ddz * ddz) <= limitSq) {
                             entry.evaluateIfNeeded(b, nowMs);
                         }
                     }
@@ -538,7 +566,7 @@ public final class HologramService {
         final HologramService service;
         final AbstractAetherChest chest;
         final HologramSpec spec;
-        final BlockPosKey pos;
+        final BlockPos pos;
         final double centerX;
         final double centerY;
         final double centerZ;
@@ -597,14 +625,15 @@ public final class HologramService {
             }
 
             String baseId = pos.serialize();
+            double viewDist = effectiveViewDistance(cfg);
             this.textId = baseId + ":text";
             this.textHologram = backend.registerText(
                     textId,
-                    pos.worldName(),
+                    pos.world(),
                     centerX + spec.offsetX(),
                     pos.y() + spec.offsetY(),
                     centerZ + spec.offsetZ(),
-                    cfg.viewDistance(),
+                    viewDist,
                     spec,
                     cfg.interpolationTicks(),
                     this.pureStatic ? this.staticMainComponent : null
@@ -614,11 +643,11 @@ public final class HologramService {
                 this.iconId = baseId + ":icon";
                 this.iconHologram = backend.registerIcon(
                         iconId,
-                        pos.worldName(),
+                        pos.world(),
                         centerX + spec.iconOffsetX(),
                         pos.y() + spec.iconOffsetY(),
                         centerZ + spec.iconOffsetZ(),
-                        cfg.viewDistance(),
+                        viewDist,
                         spec,
                         cfg.interpolationTicks(),
                         null
@@ -631,6 +660,10 @@ public final class HologramService {
             if (!this.pureStatic) {
                 evaluateIfNeeded(backend, System.currentTimeMillis());
             }
+        }
+
+        double effectiveViewDistance(MainConfig.HologramSettings cfg) {
+            return spec.viewDistance() > 0.0 ? spec.viewDistance() : cfg.viewDistance();
         }
 
         void destroy(PacketHologramBackend backend) {
@@ -827,12 +860,13 @@ public final class HologramService {
                     );
                 }
                 if (spec.salesPlaceholders()) {
-                    addSalesResolvers(builder, cfg, curSalesScaled, curSalesItems, compact);
+                    addSalesResolvers(builder, service.plugin, cfg, curSalesScaled, curSalesItems, compact);
                 }
                 return renderLines(targetLines, builder.build());
             }
             String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
             TagResolver resolver = buildRegularChestTagResolver(
+                    service.plugin,
                     spec,
                     cfg,
                     compact,
@@ -916,7 +950,10 @@ public final class HologramService {
         ) {
             String maxStr = StorageUnitChest.formatMaxAmount(plugin, storageMaxAmount);
             if (empty || displayItem == null || displayAmount == null) {
-                builder.resolver(Placeholder.unparsed("item_name", "-"))
+                String emptyLabel = (plugin != null && plugin.getMessageService() != null)
+                        ? plugin.getMessageService().raw("storage.empty-item-name")
+                        : "";
+                builder.resolver(Placeholder.unparsed("item_name", emptyLabel.isEmpty() ? "-" : emptyLabel))
                         .resolver(Placeholder.unparsed("amount_exact", "0"))
                         .resolver(Placeholder.unparsed("amount_formatted", "0"))
                         .resolver(Placeholder.unparsed("max_amount", maxStr))
@@ -925,7 +962,9 @@ public final class HologramService {
                 return;
             }
             String exactStr = NumberFormatUtil.formatExact(displayAmount);
-            String formattedStr = compact ? NumberFormatUtil.formatCompact(displayAmount) : exactStr;
+            String formattedStr = plugin != null
+                    ? plugin.getPluginConfig().formatCompactAmount(displayAmount)
+                    : (compact ? NumberFormatUtil.formatCompact(displayAmount) : exactStr);
             builder.resolver(Placeholder.component("item_name", StorageUnitChest.resolveItemName(displayItem)))
                     .resolver(Placeholder.unparsed("amount_exact", exactStr))
                     .resolver(Placeholder.unparsed("amount_formatted", formattedStr))
@@ -941,15 +980,26 @@ public final class HologramService {
                 long totalItems,
                 int occupiedSlots
         ) {
+            addRegularContainerResolvers(builder, null, compact, empty, totalItems, occupiedSlots);
+        }
+
+        static void addRegularContainerResolvers(
+                TagResolver.Builder builder,
+                @Nullable AetherChestsPlugin plugin,
+                boolean compact,
+                boolean empty,
+                long totalItems,
+                int occupiedSlots
+        ) {
             if (empty || totalItems <= 0L) {
                 builder.resolver(Placeholder.unparsed("total_items", "0"))
                         .resolver(Placeholder.unparsed("occupied_slots", "0"));
                 return;
             }
             BigInteger totalBig = BigInteger.valueOf(totalItems);
-            String totalStr = compact
-                    ? NumberFormatUtil.formatCompact(totalBig)
-                    : NumberFormatUtil.formatExact(totalBig);
+            String totalStr = plugin != null
+                    ? plugin.getPluginConfig().formatCompactAmount(totalBig)
+                    : (compact ? NumberFormatUtil.formatCompact(totalBig) : NumberFormatUtil.formatExact(totalBig));
             builder.resolver(Placeholder.unparsed("total_items", totalStr))
                     .resolver(Placeholder.unparsed("occupied_slots", String.valueOf(occupiedSlots)));
         }
@@ -961,11 +1011,26 @@ public final class HologramService {
                 long itemCount,
                 boolean compact
         ) {
-            BigDecimal revenue = SlidingSalesTracker.fromScaledRevenue(scaledRevenue);
-            String windowFormatted = NumberFormatUtil.formatMoney(revenue, compact);
+            addSalesResolvers(builder, null, cfg, scaledRevenue, itemCount, compact);
+        }
+
+        static void addSalesResolvers(
+                TagResolver.Builder builder,
+                @Nullable AetherChestsPlugin plugin,
+                MainConfig.HologramSettings cfg,
+                long scaledRevenue,
+                long itemCount,
+                boolean compact
+        ) {
+            BigDecimal revenue = SlidingWindowCounter.fromScaledValue(scaledRevenue);
+            String windowFormatted = plugin != null
+                    ? plugin.getPluginConfig().formatCurrency(revenue)
+                    : NumberFormatUtil.formatMoney(revenue, compact);
             String windowExact = NumberFormatUtil.formatExactMoney(revenue);
             BigInteger itemsBig = BigInteger.valueOf(itemCount);
-            String itemsFormatted = compact ? NumberFormatUtil.formatCompact(itemsBig) : NumberFormatUtil.formatExact(itemsBig);
+            String itemsFormatted = plugin != null
+                    ? plugin.getPluginConfig().formatCompactAmount(itemsBig)
+                    : (compact ? NumberFormatUtil.formatCompact(itemsBig) : NumberFormatUtil.formatExact(itemsBig));
             int minutes = Math.max(1, cfg.salesWindowSeconds() / 60);
             builder.resolver(Placeholder.unparsed("sales_window", windowFormatted))
                     .resolver(Placeholder.unparsed("sales_exact", windowExact))

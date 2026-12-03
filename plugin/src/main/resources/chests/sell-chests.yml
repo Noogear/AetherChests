@@ -1,6 +1,7 @@
-############################################################
-#                    自动售卖箱定义                          #
-############################################################
+# 自动售卖箱模板 (CHEST，仅 CHEST 支持 sell 节点)
+# 标题占位符 (visuals.title): {page}, {pages}, {owner}, {placer}
+# 全息占位符 (visuals.hologram): {sales_window}, {sales_exact}, {sales_items}, {sales_window_minutes},
+#                               {total_items}, {occupied_slots}, {owner}, {placer}
 
 chests:
   sell_chest:
@@ -10,25 +11,30 @@ chests:
         material: CHEST
         name: "<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <gray>(放置激活)"
         lore:
-          - "<gray>自动通过售卖接口出售箱内物品"
+          - "<gray>自动出售箱内可售物品"
       block:
-        # 也可使用 BARREL 制作自动售卖木桶
+        # 支持 CHEST / TRAPPED_CHEST / BARREL
         material: CHEST
     storage:
       rows: 6
       pages: 1
-    # 自动售卖配置（仅 type: CHEST 支持；STORAGE_UNIT 与 LINKED_CHEST 不可直接配置 sell，链接箱自动继承父箱售卖能力）
     sell:
       enabled: true
       multiplier: 1.0
       deposit-method: "DEFAULT"
+      whitelist: []
+      blacklist: []
+      # 安全防误卖保护：跳过改名、附魔、带 Lore 或带有自定义模型/PDC 数据的物品
+      skip-named-items: true
+      skip-enchanted-items: true
+      skip-lore-items: true
+      skip-custom-items: true
     interaction:
       auto-collect: false
       has-signal: true
       allow-input: true
       allow-output: true
     visuals:
-      # 支持 {page}、{pages}、{owner}、{placer} 等占位符
       title: "<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <dark_gray>| <dark_purple>{owner}"
       particles:
         idle:

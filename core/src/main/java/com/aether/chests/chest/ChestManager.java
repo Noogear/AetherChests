@@ -10,7 +10,8 @@ import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.DatabaseService;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.item.CustomItemRegistry;
+import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.util.ItemUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
@@ -21,6 +22,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -53,12 +55,12 @@ public final class ChestManager {
     final AetherChestsPlugin plugin;
     final DatabaseService databaseService;
 
-    final Map<BlockPosKey, AbstractAetherChest> activeChests = new ConcurrentHashMap<>();
+    final Map<BlockPos, AbstractAetherChest> activeChests = new ConcurrentHashMap<>();
     final Map<ChunkKey, Set<AbstractAetherChest>> chestsByChunk = new ConcurrentHashMap<>();
     final Map<ChunkKey, ChestLifecycleSupport.ChunkTickerEntry> chunkTickers = new ConcurrentHashMap<>();
-    final Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> unloadedByChunk = new ConcurrentHashMap<>();
-    final Map<BlockPosKey, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
-    final Map<BlockPosKey, Set<BlockPosKey>> linkedChildrenByParent = new ConcurrentHashMap<>();
+    final Map<ChunkKey, Map<BlockPos, UnloadedChestData>> unloadedByChunk = new ConcurrentHashMap<>();
+    final Map<BlockPos, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
+    final Map<BlockPos, Set<BlockPos>> linkedChildrenByParent = new ConcurrentHashMap<>();
     final Object[] activationStripes = createStripes();
 
     ScheduledTask autoSaveTask;
@@ -76,13 +78,13 @@ public final class ChestManager {
         return stripes;
     }
 
-    Object activationStripe(BlockPosKey pos) {
+    Object activationStripe(BlockPos pos) {
         return activationStripes[(pos.hashCode() & 0x7fffffff) % ACTIVATION_STRIPE_COUNT];
     }
 
     public void loadInitialData() {
         try {
-            Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded = databaseService.loadAllUnloaded();
+            Map<ChunkKey, Map<BlockPos, UnloadedChestData>> loaded = databaseService.loadAllUnloaded();
             unloadedByChunk.clear();
             unloadedByChunk.putAll(loaded);
             residentParents.clear();
@@ -105,17 +107,17 @@ public final class ChestManager {
         }
     }
 
-    void reconcileLoadedLinks(Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded) {
+    void reconcileLoadedLinks(Map<ChunkKey, Map<BlockPos, UnloadedChestData>> loaded) {
         List<ChestSnapshot> reconciled = null;
         MainConfig.LinkedChestBreakAction breakAction = plugin.getPluginConfig().linkedChest().onParentBreak();
 
-        for (Map<BlockPosKey, UnloadedChestData> chunkMap : loaded.values()) {
-            for (Map.Entry<BlockPosKey, UnloadedChestData> entry : chunkMap.entrySet()) {
+        for (Map<BlockPos, UnloadedChestData> chunkMap : loaded.values()) {
+            for (Map.Entry<BlockPos, UnloadedChestData> entry : chunkMap.entrySet()) {
                 UnloadedChestData data = entry.getValue();
                 if (data.profile().chestType() != ChestType.LINKED_CHEST || data.linkState() != LinkState.ACTIVE) {
                     continue;
                 }
-                BlockPosKey parentPos = data.linkedParent();
+                BlockPos parentPos = data.linkedParent();
                 boolean parentExists = parentPos != null && hasUnloadedRecord(loaded, parentPos);
                 if (parentExists) {
                     linkedChildrenByParent
@@ -140,10 +142,10 @@ public final class ChestManager {
     }
 
     static boolean hasUnloadedRecord(
-            Map<ChunkKey, Map<BlockPosKey, UnloadedChestData>> loaded,
-            BlockPosKey pos
+            Map<ChunkKey, Map<BlockPos, UnloadedChestData>> loaded,
+            BlockPos pos
     ) {
-        Map<BlockPosKey, UnloadedChestData> map = loaded.get(pos.toChunkKey());
+        Map<BlockPos, UnloadedChestData> map = loaded.get(pos.chunkKey());
         UnloadedChestData target = map == null ? null : map.get(pos);
         return target != null && target.profile().chestType() != ChestType.LINKED_CHEST;
     }
@@ -176,13 +178,38 @@ public final class ChestManager {
         if (location == null || location.getWorld() == null) {
             return false;
         }
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         return activeChests.containsKey(pos) || residentParents.containsKey(pos);
     }
 
     public ItemStack createChestItem(ChestProfile profile, int amount) {
-        ItemStack custom = plugin.getCarrierBridge().createCustomItem(profile, amount);
-        return custom != null ? custom : profile.createItemStack(amount);
+        int effectiveAmount = amount > 0 ? amount : profile.carrier().defaultItemAmount();
+        ItemStack custom = plugin.getCarrierBridge().createCustomItem(profile, effectiveAmount);
+        return custom != null ? custom : profile.createItemStack(effectiveAmount);
+    }
+
+    public boolean embedContentsOnBreak(@Nullable AbstractAetherChest chest, @Nullable ItemStack chestItem) {
+        if (chest == null || chestItem == null) {
+            return false;
+        }
+        if (chest instanceof RegularAetherChest regular) {
+            return regular.embedContentsOnBreak(chestItem);
+        }
+        if (chest instanceof StorageUnitChest storage) {
+            return storage.embedContentsOnBreak(chestItem);
+        }
+        return false;
+    }
+
+    public void restoreContentsFromItem(@Nullable AbstractAetherChest chest, @Nullable ItemStack handItem) {
+        if (chest == null || ItemUtil.isEmpty(handItem)) {
+            return;
+        }
+        if (chest instanceof RegularAetherChest regular) {
+            regular.restoreContentsFromItem(handItem);
+        } else if (chest instanceof StorageUnitChest storage) {
+            storage.restoreContentsFromItem(handItem);
+        }
     }
 
     public ItemStack createUnboundLinkedChestItem(ChestProfile linkedProfile, int amount) {
@@ -193,7 +220,7 @@ public final class ChestManager {
 
     public ItemStack createBoundLinkedChestItem(
             ChestProfile linkedProfile,
-            BlockPosKey parentPos,
+            BlockPos parentPos,
             ChestProfile parentProfile,
             @Nullable String parentOwnerName
     ) {
@@ -212,20 +239,40 @@ public final class ChestManager {
         }
 
         MainConfig.LinkedChestSettings cfg = plugin.getPluginConfig().linkedChest();
-        String ownerText = (parentOwnerName != null && !parentOwnerName.isBlank())
-                ? parentOwnerName
-                : AbstractAetherChest.UNKNOWN_OWNER_NAME;
+        String ownerText;
+        if (parentOwnerName != null && !parentOwnerName.isBlank()) {
+            ownerText = parentOwnerName;
+        } else {
+            String localizedUnknown = plugin.getMessageService() != null
+                    ? plugin.getMessageService().raw("common.unknown-owner")
+                    : "";
+            ownerText = localizedUnknown.isEmpty() ? AbstractAetherChest.UNKNOWN_OWNER_NAME : localizedUnknown;
+        }
         TagResolver resolver = TagResolver.builder()
                 .resolver(Placeholder.component("parent_name", parentProfile.displayName()))
                 .resolver(Placeholder.unparsed("owner", ownerText))
                 .resolver(Placeholder.unparsed("parent_owner", ownerText))
-                .resolver(Placeholder.unparsed("world", parentPos.worldName()))
+                .resolver(Placeholder.unparsed("world", parentPos.world()))
                 .resolver(Placeholder.unparsed("x", String.valueOf(parentPos.x())))
                 .resolver(Placeholder.unparsed("y", String.valueOf(parentPos.y())))
                 .resolver(Placeholder.unparsed("z", String.valueOf(parentPos.z())))
                 .build();
 
         var tpl = cfg.boundItem();
+        if (tpl.material() != null) {
+            ItemStack customOverride = CustomItemRegistry.hasPrefix(tpl.material())
+                    ? CustomItemRegistry.build(tpl.material())
+                    : null;
+            if (customOverride != null) {
+                customOverride.setAmount(1);
+                base = customOverride;
+            } else {
+                Material matOverride = Material.matchMaterial(tpl.material());
+                if (matOverride != null && matOverride.isItem()) {
+                    base = new ItemStack(matOverride, 1);
+                }
+            }
+        }
         Component boundName = plugin.getMessageService().deserialize(tpl.name(), resolver);
         List<Component> boundLore = tpl.lore().isEmpty()
                 ? Collections.emptyList()
@@ -239,6 +286,17 @@ public final class ChestManager {
             if (tpl.glow()) {
                 meta.setEnchantmentGlintOverride(true);
             }
+            if (tpl.itemModel() != null) {
+                NamespacedKey modelKey = NamespacedKey.fromString(tpl.itemModel());
+                if (modelKey != null) {
+                    meta.setItemModel(modelKey);
+                }
+            }
+            if (tpl.customModelData() != null) {
+                var cmd = meta.getCustomModelDataComponent();
+                cmd.setFloats(List.of(tpl.customModelData().floatValue()));
+                meta.setCustomModelDataComponent(cmd);
+            }
         });
         base.editPersistentDataContainer(pdc -> {
             pdc.set(ChestProfile.CHEST_PROFILE_KEY, PersistentDataType.STRING, linkedProfile.id());
@@ -248,13 +306,127 @@ public final class ChestManager {
         return base;
     }
 
+    public boolean validateChestPlacement(Player player, Location placedLocation, ChestProfile profile) {
+        String placePermission = profile.interaction().placePermission();
+        if (placePermission != null && !placePermission.isEmpty() && !player.hasPermission(placePermission)) {
+            plugin.getMessageService().send(player, "common.no-permission");
+            return false;
+        }
+        MainConfig.PlacementLimitSettings limits = plugin.getPluginConfig().limits();
+        boolean bypassLimits = player.hasPermission("aetherchests.bypass.limit");
+        if (!bypassLimits && placedLocation.getWorld() != null
+                && !limits.isWorldAllowed(placedLocation.getWorld().getName())) {
+            plugin.getMessageService().send(player, "chest.world-blocked");
+            return false;
+        }
+        if (bypassLimits) {
+            return true;
+        }
+        int maxPerChunk = limits.maxPerChunk();
+        if (maxPerChunk > 0 && placedLocation.getWorld() != null) {
+            int chunkCount = countChestsInChunk(BlockPos.of(placedLocation).chunkKey());
+            if (chunkCount >= maxPerChunk) {
+                plugin.getMessageService().send(
+                        player,
+                        "chest.limit-chunk-reached",
+                        Placeholder.unparsed("max", String.valueOf(maxPerChunk))
+                );
+                return false;
+            }
+        }
+        int maxPerPlayer = limits.maxPerPlayer();
+        int maxForProfile = limits.maxForProfile(profile.id());
+        if (maxPerPlayer > 0 || maxForProfile > 0) {
+            int[] counts = countPlayerChests(player.getUniqueId(), profile.id());
+            if (maxPerPlayer > 0 && counts[0] >= maxPerPlayer) {
+                plugin.getMessageService().send(
+                        player,
+                        "chest.limit-player-reached",
+                        Placeholder.unparsed("max", String.valueOf(maxPerPlayer))
+                );
+                return false;
+            }
+            if (maxForProfile > 0 && counts[1] >= maxForProfile) {
+                plugin.getMessageService().send(
+                        player,
+                        "chest.limit-profile-reached",
+                        Placeholder.unparsed("max", String.valueOf(maxForProfile))
+                );
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int countChestsInChunk(ChunkKey chunkKey) {
+        int count = 0;
+        Set<AbstractAetherChest> active = chestsByChunk.get(chunkKey);
+        if (active != null) {
+            for (AbstractAetherChest chest : active) {
+                if (!chest.isRemoved()) {
+                    count++;
+                }
+            }
+        }
+        Map<BlockPos, UnloadedChestData> unloaded = unloadedByChunk.get(chunkKey);
+        if (unloaded != null) {
+            count += unloaded.size();
+        }
+        return count;
+    }
+
+    private int[] countPlayerChests(UUID playerId, String profileId) {
+        int total = 0;
+        int matchingProfile = 0;
+        for (AbstractAetherChest chest : activeChests.values()) {
+            if (!chest.isRemoved() && chest.isOwnedBy(playerId)) {
+                total++;
+                if (chest.getProfile().id().equalsIgnoreCase(profileId)) {
+                    matchingProfile++;
+                }
+            }
+        }
+        for (AbstractAetherChest chest : residentParents.values()) {
+            if (!chest.isRemoved() && chest.isOwnedBy(playerId)) {
+                total++;
+                if (chest.getProfile().id().equalsIgnoreCase(profileId)) {
+                    matchingProfile++;
+                }
+            }
+        }
+        for (Map<BlockPos, UnloadedChestData> chunkMap : unloadedByChunk.values()) {
+            for (UnloadedChestData data : chunkMap.values()) {
+                if (playerId.equals(data.placer())) {
+                    total++;
+                    if (data.profile().id().equalsIgnoreCase(profileId)) {
+                        matchingProfile++;
+                    }
+                }
+            }
+        }
+        return new int[]{total, matchingProfile};
+    }
+
     public boolean validateLinkedChestPlacement(Player player, @Nullable AbstractAetherChest parent) {
+        return validateLinkedChestPlacement(player, null, parent);
+    }
+
+    public boolean validateLinkedChestPlacement(
+            Player player,
+            @Nullable Location placedLocation,
+            @Nullable AbstractAetherChest parent
+    ) {
         if (parent == null || parent.isRemoved() || parent instanceof LinkedAetherChest) {
             plugin.getMessageService().send(player, "linked.parent-missing");
             return false;
         }
+        if (!parent.getProfile().interaction().linkable()) {
+            plugin.getMessageService().send(player, "linked.not-linkable");
+            return false;
+        }
         parent.refreshOwnerIfMatches(player);
-        if (plugin.getPluginConfig().linkedChest().ownerOnlyPlace()
+        MainConfig.LinkedChestSettings cfg = plugin.getPluginConfig().linkedChest();
+        if (cfg.ownerOnlyPlace()
                 && !player.hasPermission("aetherchests.bypass.owner")
                 && !parent.isOwnedBy(player.getUniqueId())) {
             plugin.getMessageService().send(
@@ -264,10 +436,47 @@ public final class ChestManager {
             );
             return false;
         }
+        boolean bypassLimits = player.hasPermission("aetherchests.bypass.limit");
+        if (!bypassLimits) {
+            if (placedLocation != null && placedLocation.getWorld() != null) {
+                BlockPos parentPos = parent.getPosition();
+                boolean sameWorld = parentPos.world().equalsIgnoreCase(placedLocation.getWorld().getName());
+                if (!cfg.allowCrossWorld() && !sameWorld) {
+                    plugin.getMessageService().send(player, "linked.cross-world-blocked");
+                    return false;
+                }
+                int maxDistance = cfg.maxDistance();
+                if (maxDistance > 0 && sameWorld) {
+                    double dx = placedLocation.getBlockX() - parentPos.x();
+                    double dy = placedLocation.getBlockY() - parentPos.y();
+                    double dz = placedLocation.getBlockZ() - parentPos.z();
+                    if ((dx * dx + dy * dy + dz * dz) > (double) maxDistance * (double) maxDistance) {
+                        plugin.getMessageService().send(
+                                player,
+                                "linked.distance-exceeded",
+                                Placeholder.unparsed("max", String.valueOf(maxDistance))
+                        );
+                        return false;
+                    }
+                }
+            }
+            int maxChildren = cfg.maxChildrenPerParent();
+            if (maxChildren > 0) {
+                Set<BlockPos> children = linkedChildrenByParent.get(parent.getPosition());
+                if (children != null && children.size() >= maxChildren) {
+                    plugin.getMessageService().send(
+                            player,
+                            "linked.max-children-reached",
+                            Placeholder.unparsed("max", String.valueOf(maxChildren))
+                    );
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
-    public @Nullable BlockPosKey resolveLinkedParentFromItem(@Nullable ItemStack itemStack) {
+    public @Nullable BlockPos resolveLinkedParentFromItem(@Nullable ItemStack itemStack) {
         if (ItemUtil.isEmpty(itemStack)) {
             return null;
         }
@@ -276,13 +485,13 @@ public final class ChestManager {
             return null;
         }
         try {
-            return BlockPosKey.deserialize(raw);
+            return BlockPos.deserialize(raw);
         } catch (Exception ignored) {
             return null;
         }
     }
 
-    public @Nullable AbstractAetherChest acquireSharedParent(@Nullable BlockPosKey parentPos) {
+    public @Nullable AbstractAetherChest acquireSharedParent(@Nullable BlockPos parentPos) {
         if (parentPos == null) {
             return null;
         }
@@ -303,8 +512,8 @@ public final class ChestManager {
             if (resident != null && !resident.isRemoved()) {
                 return resident;
             }
-            ChunkKey chunkKey = parentPos.toChunkKey();
-            Map<BlockPosKey, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
+            ChunkKey chunkKey = parentPos.chunkKey();
+            Map<BlockPos, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
             if (chunkMap == null) {
                 return null;
             }
@@ -324,17 +533,17 @@ public final class ChestManager {
         }
     }
 
-    public void registerLinkedChild(BlockPosKey parentPos, BlockPosKey childPos) {
+    public void registerLinkedChild(BlockPos parentPos, BlockPos childPos) {
         if (parentPos != null && childPos != null) {
             linkedChildrenByParent.computeIfAbsent(parentPos, k -> ConcurrentHashMap.newKeySet()).add(childPos);
         }
     }
 
-    public void unregisterLinkedChild(@Nullable BlockPosKey parentPos, BlockPosKey childPos) {
+    public void unregisterLinkedChild(@Nullable BlockPos parentPos, BlockPos childPos) {
         if (parentPos == null || childPos == null) {
             return;
         }
-        Set<BlockPosKey> children = linkedChildrenByParent.get(parentPos);
+        Set<BlockPos> children = linkedChildrenByParent.get(parentPos);
         if (children != null) {
             children.remove(childPos);
             if (children.isEmpty()) {
@@ -402,13 +611,13 @@ public final class ChestManager {
             @Nullable String placerName,
             Location location,
             ChestProfile linkedProfile,
-            BlockPosKey parentPos,
+            BlockPos parentPos,
             AbstractAetherChest parent,
             float playerYaw,
             float playerPitch,
             boolean blockAlreadyPlaced
     ) {
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, placerName, pos, linkedProfile);
         linked.bindToParent(parentPos, parent);
         registerActiveChest(linked);
@@ -426,10 +635,10 @@ public final class ChestManager {
             @Nullable String placerName,
             Location location,
             ChestProfile linkedProfile,
-            BlockPosKey parentPos,
+            BlockPos parentPos,
             AbstractAetherChest parent
     ) {
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         LinkedAetherChest linked = new LinkedAetherChest(plugin, placer, placerName, pos, linkedProfile);
         linked.bindToParent(parentPos, parent);
         linked.setCustomCarrier(true);
@@ -461,7 +670,7 @@ public final class ChestManager {
             float playerPitch,
             boolean blockAlreadyPlaced
     ) {
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         AbstractAetherChest chest = instantiateChest(placer, placerName, pos, profile);
         registerActiveChest(chest);
         chest.markDirty();
@@ -525,7 +734,7 @@ public final class ChestManager {
             ChestProfile profile,
             boolean overrideWithItemProfile
     ) {
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         AbstractAetherChest existing = activeChests.get(pos);
         if (existing == null) {
             synchronized (activationStripe(pos)) {
@@ -536,8 +745,8 @@ public final class ChestManager {
                         registerActiveChest(resident);
                         existing = resident;
                     } else {
-                        ChunkKey chunkKey = pos.toChunkKey();
-                        Map<BlockPosKey, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
+                        ChunkKey chunkKey = pos.chunkKey();
+                        Map<BlockPos, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
                         if (chunkMap != null) {
                             UnloadedChestData data = chunkMap.remove(pos);
                             if (data != null) {
@@ -609,7 +818,7 @@ public final class ChestManager {
         if (location == null || location.getWorld() == null) {
             return null;
         }
-        BlockPosKey pos = BlockPosKey.of(location);
+        BlockPos pos = BlockPos.of(location);
         AbstractAetherChest chest = activeChests.get(pos);
 
         if (chest == null) {
@@ -631,8 +840,8 @@ public final class ChestManager {
                     }
                 }
                 if (chest == null) {
-                    ChunkKey chunkKey = pos.toChunkKey();
-                    Map<BlockPosKey, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
+                    ChunkKey chunkKey = pos.chunkKey();
+                    Map<BlockPos, UnloadedChestData> chunkMap = unloadedByChunk.get(chunkKey);
                     if (chunkMap != null) {
                         UnloadedChestData data = chunkMap.remove(pos);
                         if (data != null) {
@@ -662,7 +871,9 @@ public final class ChestManager {
         if (chest != null && Bukkit.isOwnedByCurrentRegion(location)
                 && plugin.getCarrierBridge().isReadyForValidation()
                 && !isValidChestBlock(location.getBlock())) {
-            removeChest(chest);
+            if (plugin.getPluginConfig().settings().autoRemoveOrphans()) {
+                removeChest(chest);
+            }
             return null;
         }
 
@@ -670,8 +881,8 @@ public final class ChestManager {
     }
 
     public void removeChest(AbstractAetherChest chest) {
-        BlockPosKey pos = chest.getPosition();
-        ChunkKey chunkKey = pos.toChunkKey();
+        BlockPos pos = chest.getPosition();
+        ChunkKey chunkKey = pos.chunkKey();
 
         synchronized (activationStripe(pos)) {
             activeChests.remove(pos);
@@ -700,7 +911,7 @@ public final class ChestManager {
         databaseService.deleteAsync(pos);
 
         if (chest instanceof LinkedAetherChest linked) {
-            BlockPosKey parentPos = linked.getParentPosition();
+            BlockPos parentPos = linked.getParentPosition();
             unregisterLinkedChild(parentPos, pos);
             maybeReleaseResidentParent(parentPos);
         } else {
@@ -708,15 +919,15 @@ public final class ChestManager {
         }
     }
 
-    void handleParentChestRemoved(BlockPosKey parentPos) {
-        Set<BlockPosKey> children = linkedChildrenByParent.remove(parentPos);
+    void handleParentChestRemoved(BlockPos parentPos) {
+        Set<BlockPos> children = linkedChildrenByParent.remove(parentPos);
         if (children == null || children.isEmpty()) {
             return;
         }
         MainConfig.LinkedChestBreakAction action = plugin.getPluginConfig().linkedChest().onParentBreak();
         List<ChestSnapshot> unloadedUpdates = new ArrayList<>();
 
-        for (BlockPosKey childPos : List.copyOf(children)) {
+        for (BlockPos childPos : List.copyOf(children)) {
             AbstractAetherChest activeChild = activeChests.get(childPos);
             if (activeChild instanceof LinkedAetherChest linked) {
                 if (action == MainConfig.LinkedChestBreakAction.DESTROY) {
@@ -731,9 +942,9 @@ public final class ChestManager {
                 continue;
             }
 
-            ChunkKey childChunk = childPos.toChunkKey();
+            ChunkKey childChunk = childPos.chunkKey();
             synchronized (activationStripe(childPos)) {
-                Map<BlockPosKey, UnloadedChestData> chunkMap = unloadedByChunk.get(childChunk);
+                Map<BlockPos, UnloadedChestData> chunkMap = unloadedByChunk.get(childChunk);
                 if (chunkMap != null) {
                     UnloadedChestData data = chunkMap.get(childPos);
                     if (data != null && data.profile().chestType() == ChestType.LINKED_CHEST) {
@@ -767,7 +978,7 @@ public final class ChestManager {
                 Block block = loc.getBlock();
                 boolean custom = linked.isCustomCarrier() || plugin.getCarrierBridge().isCustomChestBlock(block);
                 boolean vanilla = ItemUtil.isContainerMaterial(block.getType());
-                if (custom || vanilla) {
+                if ((custom || vanilla) && plugin.getPluginConfig().linkedChest().dropOnDestroy()) {
                     ItemStack drop = createUnboundLinkedChestItem(linked.getProfile(), 1);
                     block.getWorld().dropItemNaturally(loc.clone().add(0.5, 0.5, 0.5), drop);
                 }
@@ -798,7 +1009,7 @@ public final class ChestManager {
             if (!chunk.isLoaded()) {
                 return;
             }
-            Map<BlockPosKey, UnloadedChestData> unloaded = unloadedByChunk.remove(chunkKey);
+            Map<BlockPos, UnloadedChestData> unloaded = unloadedByChunk.remove(chunkKey);
             if (unloaded != null && !unloaded.isEmpty()) {
                 for (UnloadedChestData data : unloaded.values()) {
                     if (data.linkState() == LinkState.PENDING_DESTROY) {
@@ -813,8 +1024,8 @@ public final class ChestManager {
 
             // Reattach any parent instances that stayed alive in residentParents while their home chunk was unloaded.
             for (AbstractAetherChest resident : List.copyOf(residentParents.values())) {
-                BlockPosKey residentPos = resident.getPosition();
-                if (!chunkKey.equals(residentPos.toChunkKey())) {
+                BlockPos residentPos = resident.getPosition();
+                if (!chunkKey.equals(residentPos.chunkKey())) {
                     continue;
                 }
                 synchronized (activationStripe(residentPos)) {
@@ -857,8 +1068,13 @@ public final class ChestManager {
                     chest.startTickTaskIfNeeded();
                     plugin.getHologramService().onChestActivated(chest);
                 } else if (validateNonVanilla) {
-                    plugin.getLogger().info("Removing orphaned chest at " + chest.getPosition().serialize());
-                    removeChest(chest);
+                    if (plugin.getPluginConfig().settings().autoRemoveOrphans()) {
+                        plugin.getLogger().info("Removing orphaned chest at " + chest.getPosition().serialize());
+                        removeChest(chest);
+                    } else {
+                        plugin.getLogger().warning("Detected missing block for chest at " + chest.getPosition().serialize()
+                                + " (auto-remove-orphans=false; preserving database record).");
+                    }
                 }
             }
         };
@@ -870,7 +1086,7 @@ public final class ChestManager {
         lifecycle.handleChunkUnload(chunk);
     }
 
-    void maybeReleaseResidentParent(@Nullable BlockPosKey parentPos) {
+    void maybeReleaseResidentParent(@Nullable BlockPos parentPos) {
         lifecycle.maybeReleaseResidentParent(parentPos);
     }
 
@@ -902,11 +1118,11 @@ public final class ChestManager {
         lifecycle.unregisterChestTicker(chest);
     }
 
-    void syncChildrenOfParent(BlockPosKey parentPos) {
+    void syncChildrenOfParent(BlockPos parentPos) {
         lifecycle.syncChildrenOfParent(parentPos);
     }
 
-    void destroyPendingLinkedBlock(BlockPosKey pos, UnloadedChestData data) {
+    void destroyPendingLinkedBlock(BlockPos pos, UnloadedChestData data) {
         lifecycle.destroyPendingLinkedBlock(pos, data);
     }
 
@@ -930,7 +1146,7 @@ public final class ChestManager {
         return lifecycle.instantiateAndLoad(data);
     }
 
-    AbstractAetherChest instantiateChest(UUID ownerUuid, @Nullable String ownerName, BlockPosKey pos, ChestProfile profile) {
+    AbstractAetherChest instantiateChest(UUID ownerUuid, @Nullable String ownerName, BlockPos pos, ChestProfile profile) {
         return lifecycle.instantiateChest(ownerUuid, ownerName, pos, profile);
     }
 

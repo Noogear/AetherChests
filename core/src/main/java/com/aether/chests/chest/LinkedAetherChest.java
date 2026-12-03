@@ -11,7 +11,7 @@ import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
-import com.aether.chests.util.BlockPosKey;
+import com.aether.runtime.spatial.BlockPos;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.World;
@@ -40,7 +40,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
 
     private static final int[] EMPTY_SLOTS = new int[0];
 
-    private volatile @Nullable BlockPosKey parentPosition;
+    private volatile @Nullable BlockPos parentPosition;
     private volatile LinkState linkState = LinkState.ACTIVE;
     private volatile @Nullable AbstractAetherChest resolvedParent;
     private volatile @Nullable ChestProfile cachedEffectiveProfile;
@@ -63,13 +63,13 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             AetherChestsPlugin plugin,
             UUID placer,
             @Nullable String placerName,
-            BlockPosKey position,
+            BlockPos position,
             ChestProfile profile
     ) {
         super(plugin, placer, placerName, position, profile);
     }
 
-    public void bindToParent(@Nullable BlockPosKey parentPos, @Nullable AbstractAetherChest parentChest) {
+    public void bindToParent(@Nullable BlockPos parentPos, @Nullable AbstractAetherChest parentChest) {
         this.parentPosition = parentPos;
         this.resolvedParent = parentChest;
         synchronized (viewSyncLock) {
@@ -108,7 +108,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         dirty.set(false);
     }
 
-    public @Nullable BlockPosKey getParentPosition() {
+    public @Nullable BlockPos getParentPosition() {
         return parentPosition;
     }
 
@@ -161,7 +161,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         if (cached != null && !cached.isRemoved()) {
             return cached;
         }
-        BlockPosKey targetPos = this.parentPosition;
+        BlockPos targetPos = this.parentPosition;
         if (targetPos == null) {
             return this;
         }
@@ -316,7 +316,7 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         if (snap.version() != renderedStateVersion
                 || (checkOwner && (!Objects.equals(parentOwner, renderedStorageParentOwner)
                 || !Objects.equals(ownOwner, renderedStorageOwnOwner)))) {
-            StorageUnitChest.renderStorageGuiInto(plugin, container, snap, storage.getProfile());
+            StorageUnitChest.renderStorageGuiInto(plugin, container, snap, storage.getProfile(), storage);
             container.setTitle(StorageUnitChest.renderStorageTitle(
                     plugin,
                     this,
@@ -408,8 +408,12 @@ public final class LinkedAetherChest extends AbstractAetherChest {
         if (plugin == null || (!hasPageOrParentPlaceholders(raw) && !hasOwnerPlaceholders(raw))) {
             return ownProf.visuals().titleComponent();
         }
-        String safeParentOwner = parentOwner != null ? parentOwner : UNKNOWN_OWNER_NAME;
-        String safeOwnOwner = ownOwner != null ? ownOwner : UNKNOWN_OWNER_NAME;
+        String localizedUnknown = plugin.getMessageService() != null
+                ? plugin.getMessageService().raw("common.unknown-owner")
+                : "";
+        String unknownFallback = localizedUnknown.isEmpty() ? UNKNOWN_OWNER_NAME : localizedUnknown;
+        String safeParentOwner = parentOwner != null ? parentOwner : unknownFallback;
+        String safeOwnOwner = ownOwner != null ? ownOwner : unknownFallback;
         return plugin.getMessageService().deserialize(
                 raw,
                 Placeholder.unparsed("page", String.valueOf(pageIndex + 1)),
@@ -691,8 +695,8 @@ public final class LinkedAetherChest extends AbstractAetherChest {
             );
             return;
         }
-        if (backing instanceof RegularAetherChest) {
-            handleOutsideClickPaging(event, backing.getPagesAmount());
+        if (backing instanceof RegularAetherChest regular) {
+            RegularAetherChest.handlePagingClick(this, event, ensureRegularPages(regular));
         }
     }
 
