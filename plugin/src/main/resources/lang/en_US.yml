@@ -2,6 +2,7 @@
 prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
 common:
+  player-only: "<red>This command can only be executed by a player."
   no-permission: "<red>You do not have permission to perform this action."
   invalid-player: "<red>Online player not found: <white><player></white>."
   invalid-chest: "<red>Chest profile not found: <white><chest></white>."
@@ -93,3 +94,22 @@ sell:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Auto-Sell Summary</gradient> <dark_gray>──────"
   line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
   footer: "<dark_gray>└─ <gray>Total earnings: <gold>+<total></gold>"
+
+command:
+  desc:
+    give: "Give a custom chest item"
+    info: "Inspect chest profile details"
+    list: "List all loaded chest profiles"
+    reload: "Reload configs and language files"
+    save: "Flush dirty chest data to database"
+    status: "Show runtime chest statistics"
+    notify: "Toggle personal auto-sell summary notifications"
+  help-header: "<gradient:#38bdf8:#818cf8><bold>═══ /<root> Help</bold></gradient> <gray>(<page>/<total_pages> · <total> commands)</gray>"
+  help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>Click to fill command</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
+  help-empty: "<gray>No available subcommands."
+  help-prev: "<btn_run:'/<root> help <prev_page><cat_suffix>':'<aqua>Previous page</aqua>'><yellow>[◀ Previous page]</yellow></btn_run>"
+  help-next: "<btn_run:'/<root> help <next_page><cat_suffix>':'<aqua>Next page</aqua>'><yellow>[Next page ▶]</yellow></btn_run>"
+  category:
+    admin: "Administration"
+    inspect: "Inspection"
+    general: "General"

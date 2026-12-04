@@ -26,9 +26,9 @@ import net.momirealms.craftengine.core.world.BlockPos;
 import net.momirealms.craftengine.core.world.CEWorld;
 import net.momirealms.craftengine.core.world.context.BlockPlaceContext;
 import net.momirealms.craftengine.core.world.context.UseOnContext;
-import net.momirealms.craftengine.libraries.antigrieflib.Flag;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -107,11 +107,9 @@ public final class AetherChestBlockBehavior extends BukkitBlockBehavior implemen
 
         AetherChestsPlugin plugin = CraftEngineHookImpl.getPlugin();
         if (plugin != null) {
-            if (!plugin.getProtectionService().canOpenContainer(bukkitPlayer, location.getBlock(), null, false)) {
+            if (!plugin.getProtectionService().canOpenContainer(bukkitPlayer, location.getBlock(), BlockFace.UP)) {
                 return InteractionResult.SUCCESS_AND_CANCEL;
             }
-        } else if (!BukkitCraftEngine.instance().antiGriefProvider().test(bukkitPlayer, Flag.OPEN_CONTAINER, location)) {
-            return InteractionResult.SUCCESS_AND_CANCEL;
         }
 
         AetherChestBlockController controller = resolveController(context.getLevel().storageWorld(), pos);

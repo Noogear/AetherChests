@@ -6,9 +6,12 @@ import com.aether.config.annotation.Default;
 import com.aether.config.annotation.Header;
 import com.aether.config.annotation.Range;
 import com.aether.config.annotation.Version;
-import com.aether.config.paper.ParticleSpec;
-import com.aether.config.paper.SoundSpec;
+import com.aether.text.ParticleSpec;
+import com.aether.text.SoundSpec;
 import com.aether.database.DatabaseConfig;
+import com.aether.protection.ProbeMode;
+import com.aether.protection.ProbePolicy;
+import com.aether.protection.ProtectionConfig;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.RoundingMode;
@@ -28,7 +31,7 @@ import java.util.stream.Collectors;
         "适配 Paper & Folia 1.21.4+ 现代化箱子插件",
         "内置价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录"
 })
-@Version(value = 3, key = "config-version", autoBackup = true)
+@Version(value = 4, key = "config-version", autoBackup = true)
 public record MainConfig(
         @Comment("插件默认语言（支持 zh_CN / en_US）")
         @Default("zh_CN")
@@ -46,8 +49,11 @@ public record MainConfig(
         @Comment("放置数量上限与世界过滤风控配置")
         PlacementLimitSettings limits,
 
-        @Comment("第三方联动与保护钩子开关")
+        @Comment("第三方联动开关")
         HooksSettings hooks,
+
+        @Comment("统一领地与空岛防破坏保护校验配置（aether-protection）")
+        ProtectionConfig protection,
 
         @Comment("CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）")
         CraftEngineSettings craftengine,
@@ -80,6 +86,9 @@ public record MainConfig(
         if (hooks == null) {
             hooks = HooksSettings.DEFAULT;
         }
+        if (protection == null) {
+            protection = DEFAULT_PROTECTION;
+        }
         if (craftengine == null) {
             craftengine = CraftEngineSettings.DEFAULT;
         }
@@ -96,6 +105,18 @@ public record MainConfig(
             sounds = SoundSettings.DEFAULT;
         }
     }
+
+    public static final ProtectionConfig DEFAULT_PROTECTION = new ProtectionConfig(
+            true,
+            ProbeMode.BREAK,
+            ProbePolicy.ANY_ALLOW,
+            List.of(),
+            List.of(),
+            true,
+            30,
+            false,
+            List.of("CraftEngine")
+    );
 
     public static final NumberFormatConfig DEFAULT_NUMBER_FORMAT = new NumberFormatConfig(
             Locale.US,
@@ -143,17 +164,19 @@ public record MainConfig(
             @Default("BLACK_LIST") WorldFilterMode worldFilterMode,
             @Comment("禁止或仅允许放置特殊箱子的世界名称列表（忽略大小写）")
             List<String> worlds,
-            @Comment("每名玩家全局最多可放置的特殊箱子总数（0 表示不限；可通过 aetherchests.bypass.limit 绕过）")
+            @Comment("每名玩家全局最多可放置的特殊箱子总数（0 表示不限；可通过 aetherchests.bypass.limit 绕过或 aetherchests.limit.<数量> 提升）")
             @Range(min = 0, max = 100000, clamp = true)
             @Default("0") int maxPerPlayer,
             @Comment("单个区块内最多可放置的特殊箱子总数（0 表示不限）")
             @Range(min = 0, max = 4096, clamp = true)
             @Default("0") int maxPerChunk,
             @Comment("按箱子模板 ID 限制单名玩家放置上限（如 chunk_collector: 4）")
-            Map<String, Integer> maxPerProfile
+            Map<String, Integer> maxPerProfile,
+            @Comment("按权限节点映射的玩家全局放置上限（如 aetherchests.vip: 32）")
+            Map<String, Integer> groups
     ) {
         public static final PlacementLimitSettings DEFAULT = new PlacementLimitSettings(
-                WorldFilterMode.BLACK_LIST, List.of(), 0, 0, Map.of()
+                WorldFilterMode.BLACK_LIST, List.of(), 0, 0, Map.of(), Map.of()
         );
 
         public PlacementLimitSettings {
@@ -171,6 +194,17 @@ public record MainConfig(
                     }
                 }
                 maxPerProfile = Collections.unmodifiableMap(norm);
+            }
+            if (groups == null || groups.isEmpty()) {
+                groups = Map.of();
+            } else {
+                Map<String, Integer> norm = new LinkedHashMap<>();
+                for (Map.Entry<String, Integer> e : groups.entrySet()) {
+                    if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null && e.getValue() > 0) {
+                        norm.put(e.getKey().trim(), e.getValue());
+                    }
+                }
+                groups = Collections.unmodifiableMap(norm);
             }
         }
 
@@ -201,18 +235,12 @@ public record MainConfig(
             @Default("true") boolean vaultEnabled,
             @Comment("当 settings.sell-command 非空时，优先执行控制台命令而非 Vault 存款")
             @Default("false") boolean preferSellCommand,
-            @Comment("是否启用领地/空岛防破坏保护校验")
-            @Default("true") boolean protectionEnabled,
-            @Comment("从保护探针中排除的第三方插件名称列表")
-            List<String> excludedProtectionPlugins
+            @Comment("是否注册 PlaceholderAPI 扩展变量（%aetherchests_*%）")
+            @Default("true") boolean placeholderApiEnabled,
+            @Comment("是否在消息、GUI 与全息文本中解析外部 PlaceholderAPI 变量（%...%）")
+            @Default("true") boolean parseExternalPlaceholders
     ) {
-        public static final HooksSettings DEFAULT = new HooksSettings(true, false, true, List.of("CraftEngine"));
-
-        public HooksSettings {
-            excludedProtectionPlugins = excludedProtectionPlugins == null
-                    ? List.of("CraftEngine")
-                    : List.copyOf(excludedProtectionPlugins);
-        }
+        public static final HooksSettings DEFAULT = new HooksSettings(true, false, true, true);
     }
 
 

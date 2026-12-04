@@ -308,7 +308,7 @@ public final class BlockListener implements Listener {
         }
 
         Location targetLoc = targetBlock.getLocation();
-        if (!plugin.getProtectionService().canPlaceFast(player, targetLoc)) {
+        if (!plugin.getProtectionService().canPlace(player, targetBlock, targetLoc)) {
             plugin.getMessageService().send(player, "chest.protection-no-permission");
             return;
         }

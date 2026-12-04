@@ -36,7 +36,7 @@ public final class AutoSellService {
     private final AetherChestsPlugin plugin;
     private final VaultEconomyBridge vaultEconomy = new VaultEconomyBridge();
     private final AutoCloseable vaultBinding;
-    private final PermissionLimitResolver sellMultiplierResolver = new PermissionLimitResolver(null, 3_000L);
+    private final PermissionLimitResolver sellMultiplierResolver = new PermissionLimitResolver(3_000L);
 
     private volatile PriceProvider priceProvider;
     private volatile EconomyDepositProvider depositProvider;
@@ -64,6 +64,15 @@ public final class AutoSellService {
         } catch (Exception ignored) {
         }
         vaultEconomy.reset();
+        sellMultiplierResolver.invalidateAll();
+    }
+
+    public void invalidatePlayer(java.util.UUID playerId) {
+        sellMultiplierResolver.invalidatePlayer(playerId);
+    }
+
+    public void invalidateLimitCache() {
+        sellMultiplierResolver.invalidateAll();
     }
 
     public PriceProvider getPriceProvider() {

@@ -48,6 +48,7 @@ public record HologramSpec(
         boolean containerPlaceholders,
         boolean salesPlaceholders,
         boolean ownerPlaceholders,
+        boolean externalPlaceholders,
         @Nullable String staticLinesJson,
         @Nullable String staticEmptyLinesJson,
         @Nullable String staticInvalidatedLinesJson,
@@ -135,6 +136,7 @@ public record HologramSpec(
             false,
             false,
             false,
+            false,
             null,
             null,
             null,
@@ -197,7 +199,7 @@ public record HologramSpec(
                     (byte) iconBillboard.ordinal(), (byte) iconDisplayTransform.ordinal(),
                     hideIconWhenEmpty, emptyIconMaterial,
                     List.of(), List.of(), List.of(),
-                    false, false, false, false, false,
+                    false, false, false, false, false, false,
                     null, null, null,
                     (byte) (iconMode != null ? iconMode.ordinal() : 0),
                     blockLight, skyLight, textScaleY, textScaleZ, yaw, pitch, viewDistance
@@ -228,9 +230,13 @@ public record HologramSpec(
         boolean emptyOwner = hasOwnerPlaceholders(joinedEmpty);
         boolean invOwner = hasOwnerPlaceholders(joinedInvalidated);
 
-        boolean linesDynamic = linesStorageUnit || linesContainer || linesSales || linesOwner;
-        boolean emptyDynamic = emptyStorageUnit || emptyContainer || emptySales || emptyOwner;
-        boolean invDynamic = invStorageUnit || invContainer || invSales || invOwner;
+        boolean linesExternal = hasExternalPlaceholders(joinedLines);
+        boolean emptyExternal = hasExternalPlaceholders(joinedEmpty);
+        boolean invExternal = hasExternalPlaceholders(joinedInvalidated);
+
+        boolean linesDynamic = linesStorageUnit || linesContainer || linesSales || linesOwner || linesExternal;
+        boolean emptyDynamic = emptyStorageUnit || emptyContainer || emptySales || emptyOwner || emptyExternal;
+        boolean invDynamic = invStorageUnit || invContainer || invSales || invOwner || invExternal;
 
         boolean anyMutableDynamic = linesDynamic || emptyDynamic || invDynamic;
         boolean pureStaticLines = !linesDynamic;
@@ -279,6 +285,7 @@ public record HologramSpec(
                 linesContainer || emptyContainer || invContainer,
                 linesSales || emptySales || invSales,
                 linesOwner || emptyOwner || invOwner,
+                linesExternal || emptyExternal || invExternal,
                 staticMain,
                 staticEmpty,
                 staticInv,
@@ -351,6 +358,17 @@ public record HologramSpec(
 
     public static boolean hasOwnerPlaceholders(@Nullable String raw) {
         return containsAnyToken(raw, OWNER_TOKENS);
+    }
+
+    public static boolean hasExternalPlaceholders(@Nullable String raw) {
+        if (raw == null || raw.length() < 3) {
+            return false;
+        }
+        int first = raw.indexOf('%');
+        if (first >= 0 && raw.indexOf('%', first + 1) > first) {
+            return true;
+        }
+        return raw.contains("papi:") || raw.contains("papi_parsed:");
     }
 
     private static String toJson(Component component) {

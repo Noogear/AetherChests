@@ -207,7 +207,7 @@ public final class CraftEngineListener implements Listener {
 
         Location loc = event.location();
         Player bukkitPlayer = event.player().platformPlayer();
-        if (bukkitPlayer != null && !plugin.getProtectionService().canBreakBlock(
+        if (bukkitPlayer != null && !plugin.getProtectionService().canBreak(
                 bukkitPlayer,
                 event.bukkitBlock() != null ? event.bukkitBlock() : loc.getBlock()
         )) {

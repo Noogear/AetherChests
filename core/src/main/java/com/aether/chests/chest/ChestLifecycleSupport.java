@@ -72,6 +72,7 @@ final class ChestLifecycleSupport {
             boolean keepResident;
             synchronized (mgr.activationStripe(pos)) {
                 mgr.activeChests.remove(pos);
+                mgr.unregisterActiveOwnerChest(chest);
                 if (chest.isRemoved()) {
                     continue;
                 }
@@ -180,6 +181,7 @@ final class ChestLifecycleSupport {
                 continue;
             }
             mgr.activeChests.remove(chest.getPosition());
+            mgr.unregisterActiveOwnerChest(chest);
             if (!chest.isRemoved() && chest.consumeDirty()) {
                 dirtySnapshots.add(chest.createSnapshot());
             }
@@ -197,6 +199,7 @@ final class ChestLifecycleSupport {
         mgr.chestsByChunk.keySet().removeIf(k -> worldName.equalsIgnoreCase(k.worldName()));
         mgr.unloadedByChunk.keySet().removeIf(k -> worldName.equalsIgnoreCase(k.worldName()));
         mgr.linkedChildrenByParent.keySet().removeIf(pos -> worldName.equalsIgnoreCase(pos.world()));
+        mgr.unindexWorld(worldName);
         if (!dirtySnapshots.isEmpty()) {
             mgr.databaseService.saveBatchAsync(dirtySnapshots);
         }
@@ -361,6 +364,7 @@ final class ChestLifecycleSupport {
                 }
             }
         }
+        mgr.unindexChest(pos);
         mgr.databaseService.deleteAsync(pos);
     }
 
@@ -557,6 +561,8 @@ final class ChestLifecycleSupport {
 
     void registerActiveChest(AbstractAetherChest chest) {
         mgr.activeChests.put(chest.getPosition(), chest);
+        mgr.indexChest(chest.getPosition(), chest.getPlacer(), chest.getProfile().id());
+        mgr.registerActiveOwnerChest(chest);
         ChunkKey chunkKey = chest.getPosition().chunkKey();
         mgr.chestsByChunk.computeIfAbsent(chunkKey, k -> ConcurrentHashMap.newKeySet()).add(chest);
     }

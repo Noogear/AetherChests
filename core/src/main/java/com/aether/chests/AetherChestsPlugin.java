@@ -7,21 +7,27 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.sell.EconomyDepositProvider;
 import com.aether.chests.api.sell.PriceProvider;
+import com.aether.item.CustomBlockRegistry;
 import com.aether.item.CustomItemRegistry;
-import com.aether.command.AetherCommandRegistrar;
+import com.aether.item.GuiItems;
+import com.aether.command.bridge.AetherCommandBridge;
+import com.aether.command.spi.CommandMessages;
 import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.paper.MessageBundle;
 import com.aether.config.paper.PaperDiagnostics;
+import com.aether.text.placeholder.ExternalPlaceholderBackend;
 import com.aether.hook.DeferredPluginHook;
+import com.aether.hook.placeholder.ModularPlaceholderBridge;
 import com.aether.hook.stacker.RoseStackerBridge;
+import com.aether.protection.ProtectionService;
 import com.aether.runtime.scheduler.AetherScheduler;
+import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.ChestManager;
 import com.aether.chests.command.AetherCommands;
 import com.aether.chests.config.MainConfig;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
-import com.aether.chests.hook.protection.ProtectionService;
 import com.aether.chests.listener.BlockListener;
 import com.aether.chests.listener.ChunkListener;
 import com.aether.chests.listener.InventoryListener;
@@ -34,17 +40,27 @@ import com.aether.chests.service.ParticleService;
 import com.aether.chests.service.SellNotifierService;
 import com.aether.chests.service.SuctionService;
 import com.aether.chests.storage.DatabaseService;
+import com.aether.common.metrics.SlidingWindowCounter;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Main entry point for AetherChests targeting Paper & Folia 1.21.4+.
@@ -67,7 +83,14 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         public void removeItem(Item item) {
             RoseStackerBridge.removeItem(item);
         }
+
+        @Override
+        public boolean dropItem(Location location, ItemStack itemStack, int amount) {
+            return RoseStackerBridge.dropStackedItem(location, itemStack, amount);
+        }
     };
+
+    public static final String BYPASS_PROTECTION_PERMISSION = "aetherchests.bypass.protection";
 
     private AetherScheduler scheduler;
     private MessageBundle messageService;
@@ -81,6 +104,8 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     private ChestManager chestManager;
     private ProtectionService protectionService;
     private HologramService hologramService;
+    private ModularPlaceholderBridge placeholderBridge;
+    private volatile @Nullable AutoCloseable placeholderHandle;
 
     private volatile ChestCarrierBridge carrierBridge = ChestCarrierBridge.NOOP;
     private volatile StackerProvider stackerProvider = DEFAULT_STACKER;
@@ -129,8 +154,9 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.sellNotifierService = new SellNotifierService(this);
         this.autoSellService = new AutoSellService(this);
         this.chestManager = new ChestManager(this, databaseService);
-        this.protectionService = new ProtectionService(this);
+        this.protectionService = new ProtectionService(this, getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION);
         this.hologramService = new HologramService(this);
+        this.placeholderBridge = createPlaceholderBridge();
 
         try {
             databaseService.initialize();
@@ -161,6 +187,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         }
 
         refreshConfiguredStackerProvider();
+        reconcileHooks();
 
         AetherChestsAPI.registerProvider(this);
         ItemMatcher.setCustomItemPredicate(CustomItemRegistry::matches);
@@ -170,10 +197,23 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         pm.registerEvents(new ChunkListener(chestManager), this);
         pm.registerEvents(new InventoryListener(this), this);
         pm.registerEvents(new LinkedChestListener(this), this);
+        pm.registerEvents(new Listener() {
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void onPlayerQuit(PlayerQuitEvent event) {
+                UUID pid = event.getPlayer().getUniqueId();
+                chestManager.invalidatePlayerLimitCache(pid);
+                autoSellService.invalidatePlayer(pid);
+            }
+        }, this);
 
-        AetherCommandRegistrar commandRegistrar = new AetherCommandRegistrar();
-        new AetherCommands(this).register(commandRegistrar);
-        commandRegistrar.attachToLifecycle(this);
+        com.aether.command.AetherCommands commands = com.aether.command.AetherCommands.builder(this)
+                .messages(AetherCommandBridge.messages(messageService, java.util.Map.of(
+                    CommandMessages.KEY_NO_PERMISSION, "common.no-permission",
+                    CommandMessages.KEY_PLAYER_ONLY, "common.player-only"
+                )))
+                .build();
+        new AetherCommands(this).registerInto(commands);
+        commands.attachToLifecycle();
 
         carrierBridge.onAetherChestsEnable();
         chestManager.loadInitialData();
@@ -217,11 +257,150 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.stackerProvider = DEFAULT_STACKER;
     }
 
+    public synchronized void reconcileHooks() {
+        if (pluginConfig == null) {
+            return;
+        }
+        MainConfig.HooksSettings hooks = pluginConfig.hooks();
+        if (protectionService != null) {
+            protectionService.configure(pluginConfig.protection());
+        }
+        ExternalPlaceholderBackend extBackend = hooks.parseExternalPlaceholders()
+                ? ModularPlaceholderBridge.attachExternalEngine(this)
+                : null;
+        if (messageService != null) {
+            messageService.setExternalPlaceholderBackend(extBackend);
+        }
+        GuiItems.setExternalPlaceholderBackend(extBackend);
+        if (!hooks.parseExternalPlaceholders()) {
+            ModularPlaceholderBridge.detachExternalEngine(this);
+        }
+
+        if (hooks.placeholderApiEnabled()) {
+            if (placeholderHandle == null && placeholderBridge != null) {
+                placeholderHandle = placeholderBridge.attachToPlugin(this);
+            }
+        } else {
+            closePlaceholderHandle();
+        }
+    }
+
+    public void invalidateRuntimeCaches() {
+        CustomItemRegistry.invalidateCache();
+        CustomBlockRegistry.invalidateCache();
+        RoseStackerBridge.invalidateCache();
+        if (chestManager != null) {
+            chestManager.invalidateLimitCache();
+        }
+        if (autoSellService != null) {
+            autoSellService.invalidateLimitCache();
+        }
+    }
+
+    private ModularPlaceholderBridge createPlaceholderBridge() {
+        ModularPlaceholderBridge bridge = new ModularPlaceholderBridge(
+                "aetherchests", "AetherChests", getPluginMeta().getVersion());
+        bridge.setRootResolver(this::resolvePlaceholder);
+        bridge.setOutboundCacheTtlMs(500L);
+        bridge.registerPlaceholderDocs(java.util.List.of(
+                "%aetherchests_active_chests%",
+                "%aetherchests_total_count%",
+                "%aetherchests_count_<profile>%",
+                "%aetherchests_limit%",
+                "%aetherchests_limit_formatted%",
+                "%aetherchests_remaining_limit%",
+                "%aetherchests_recent_sales%",
+                "%aetherchests_recent_items%"
+        ));
+        return bridge;
+    }
+
+    private @Nullable String resolvePlaceholder(@Nullable OfflinePlayer player, String key) {
+        if (key == null || key.isEmpty() || chestManager == null || pluginConfig == null) {
+            return null;
+        }
+        if ("active_chests".equals(key)) {
+            return String.valueOf(chestManager.getActiveChestCount());
+        }
+        if (player == null) {
+            return "";
+        }
+        UUID uuid = player.getUniqueId();
+        if (key.startsWith("count_")) {
+            String profileId = key.substring("count_".length());
+            return String.valueOf(chestManager.countPlayerProfileChests(uuid, profileId));
+        }
+        return switch (key) {
+            case "total_count" -> String.valueOf(chestManager.countPlayerTotalChests(uuid));
+            case "limit" -> {
+                Player online = player.getPlayer();
+                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
+                yield limit <= 0 || limit == Integer.MAX_VALUE ? "0" : String.valueOf(limit);
+            }
+            case "limit_formatted" -> {
+                Player online = player.getPlayer();
+                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
+                yield limit <= 0 || limit == Integer.MAX_VALUE ? "∞" : String.valueOf(limit);
+            }
+            case "remaining_limit" -> {
+                Player online = player.getPlayer();
+                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
+                if (limit <= 0 || limit == Integer.MAX_VALUE) {
+                    yield "∞";
+                }
+                int used = chestManager.countPlayerTotalChests(uuid);
+                yield String.valueOf(Math.max(0, limit - used));
+            }
+            case "recent_sales" -> {
+                long[] totals = queryOwnerRecentSales(uuid);
+                yield pluginConfig.formatCurrency(SlidingWindowCounter.fromScaledValue(totals[0]));
+            }
+            case "recent_items" -> {
+                long[] totals = queryOwnerRecentSales(uuid);
+                yield pluginConfig.formatCompactAmount(BigInteger.valueOf(totals[1]));
+            }
+            default -> null;
+        };
+    }
+
+    private long[] queryOwnerRecentSales(UUID ownerId) {
+        long nowMs = System.currentTimeMillis();
+        long windowMs = pluginConfig.hologram().salesWindowMillis();
+        long totalScaled = 0L;
+        long totalItems = 0L;
+        long[] scratch = new long[2];
+        for (AbstractAetherChest abs : chestManager.getOwnerActiveChests(ownerId)) {
+            if (!abs.isRemoved() && abs.isOwnedBy(ownerId) && abs.resolveBackingChest() == abs) {
+                abs.queryRecentSales(nowMs, windowMs, scratch);
+                totalScaled += scratch[0];
+                totalItems += scratch[1];
+            }
+        }
+        return new long[]{totalScaled, totalItems};
+    }
+
+    private synchronized void closePlaceholderHandle() {
+        AutoCloseable handle = placeholderHandle;
+        placeholderHandle = null;
+        if (handle != null) {
+            try {
+                handle.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     @Override
     public void onDisable() {
         if (!initialized) {
             return;
         }
+        closePlaceholderHandle();
+        GuiItems.setExternalPlaceholderBackend(null);
+        if (messageService != null) {
+            messageService.setExternalPlaceholderBackend(null);
+        }
+        ModularPlaceholderBridge.detachExternalEngine(this);
         ItemMatcher.setCustomItemPredicate(null);
         AetherChestsAPI.unregisterProvider();
         DeferredPluginHook.detachAll(this);

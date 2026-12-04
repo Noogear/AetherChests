@@ -5,8 +5,9 @@ import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.platform.PageContainer;
 import com.aether.common.format.NumberFormatUtil;
 import com.aether.chests.api.model.StorageUnitGuiSpec;
+import com.aether.text.placeholder.CompiledPlaceholderTemplate;
+import com.aether.text.placeholder.PlaceholderEvalScope;
 import com.aether.item.CompiledItemTemplate;
-import com.aether.item.CustomItemRegistry;
 import com.aether.item.GuiItemSpec;
 import com.aether.item.GuiItems;
 import net.kyori.adventure.text.Component;
@@ -27,8 +28,15 @@ final class StorageUnitGuiRenderer {
 
     private static final ConcurrentHashMap<StorageUnitGuiSpec.EmptyDisplaySpec, CompiledItemTemplate> EMPTY_TEMPLATE_CACHE =
             new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<StorageUnitGuiSpec.QuickButtonSpec, CompiledItemTemplate> BUTTON_TEMPLATE_CACHE =
+            new ConcurrentHashMap<>();
 
     private StorageUnitGuiRenderer() {
+    }
+
+    public static void invalidateTemplateCache() {
+        EMPTY_TEMPLATE_CACHE.clear();
+        BUTTON_TEMPLATE_CACHE.clear();
     }
 
     public static void renderStorageGuiInto(
@@ -72,16 +80,11 @@ final class StorageUnitGuiRenderer {
                 .resolver(Placeholder.unparsed("void_excess_status", voidExcess ? enabledLbl : disabledLbl))
                 .build();
 
-        if ((snap.amount().signum() <= 0 && !locked) || snap.storedItem().isEmpty()) {
-            ItemStack customEmpty = empty.craftEngineId() != null
-                    ? CustomItemRegistry.build("craftengine:" + empty.craftEngineId())
-                    : null;
-            if (customEmpty != null) {
-                displayStack = GuiItems.applyDisplayOverlay(customEmpty, empty.name(), empty.lore(), fullResolver);
-            } else {
+        try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
+            if ((snap.amount().signum() <= 0 && !locked) || snap.storedItem().isEmpty()) {
                 CompiledItemTemplate tpl = EMPTY_TEMPLATE_CACHE.computeIfAbsent(empty, e -> CompiledItemTemplate.compile(
                         new GuiItemSpec(
-                                e.material().name(), 1, e.name(), e.lore(),
+                                e.material(), 1, e.name(), e.lore(),
                                 e.glow(), e.hideTooltip(), e.itemModel(), e.customModelData(),
                                 e.head(), e.color(), e.itemFlags(), null,
                                 Map.of(), null, null, null, null, null, false, null, null, null,
@@ -90,41 +93,32 @@ final class StorageUnitGuiRenderer {
                         Material.BLACK_STAINED_GLASS_PANE
                 ));
                 displayStack = tpl.render(null, fullResolver);
+            } else {
+                displayStack = GuiItems.applyDisplayOverlay(snap.storedItem(), filled.name(), filled.lore(), fullResolver);
+                displayStack.setAmount(1);
             }
-        } else {
-            displayStack = GuiItems.applyDisplayOverlay(snap.storedItem(), filled.name(), filled.lore(), fullResolver);
-            displayStack.setAmount(1);
-        }
 
-        targetContainer.fillUniformBukkitDisplayAndClearSlot(StorageUnitChest.DESIGN_SLOTS, StorageUnitChest.INTERACT_SLOT, displayStack);
+            targetContainer.fillUniformBukkitDisplayAndClearSlot(StorageUnitChest.DESIGN_SLOTS, StorageUnitChest.INTERACT_SLOT, displayStack);
 
-        Map<Integer, StorageUnitGuiSpec.QuickButtonSpec> quickButtons = guiSpec.quickButtons();
-        if (!quickButtons.isEmpty()) {
-            for (StorageUnitGuiSpec.QuickButtonSpec btn : quickButtons.values()) {
-                int slot = btn.slot();
-                if (slot < 0 || slot >= StorageUnitChest.GUI_SIZE || slot == StorageUnitChest.INTERACT_SLOT) {
-                    continue;
-                }
-                ItemStack customBtn = btn.craftEngineId() != null
-                        ? CustomItemRegistry.build("craftengine:" + btn.craftEngineId())
-                        : null;
-                ItemStack renderedBtn;
-                if (customBtn != null) {
-                    renderedBtn = GuiItems.applyDisplayOverlay(customBtn, btn.name(), btn.lore(), fullResolver);
-                } else {
-                    CompiledItemTemplate tpl = CompiledItemTemplate.compile(
+            Map<Integer, StorageUnitGuiSpec.QuickButtonSpec> quickButtons = guiSpec.quickButtons();
+            if (!quickButtons.isEmpty()) {
+                for (StorageUnitGuiSpec.QuickButtonSpec btn : quickButtons.values()) {
+                    int slot = btn.slot();
+                    if (slot < 0 || slot >= StorageUnitChest.GUI_SIZE || slot == StorageUnitChest.INTERACT_SLOT) {
+                        continue;
+                    }
+                    CompiledItemTemplate tpl = BUTTON_TEMPLATE_CACHE.computeIfAbsent(btn, b -> CompiledItemTemplate.compile(
                             new GuiItemSpec(
-                                    btn.material().name(), 1, btn.name(), btn.lore(),
-                                    btn.glow(), btn.hideTooltip(), btn.itemModel(), btn.customModelData(),
-                                    btn.head(), btn.color(), btn.itemFlags(), null,
+                                    b.material(), 1, b.name(), b.lore(),
+                                    b.glow(), b.hideTooltip(), b.itemModel(), b.customModelData(),
+                                    b.head(), b.color(), b.itemFlags(), null,
                                     Map.of(), null, null, null, null, null, false, null, null, null,
                                     List.of(), List.of(), List.of(), List.of(), List.of()
                             ),
                             Material.CHEST
-                    );
-                    renderedBtn = tpl.render(null, fullResolver);
+                    ));
+                    targetContainer.setBukkitItemSilently(slot, tpl.render(null, fullResolver));
                 }
-                targetContainer.setBukkitItemSilently(slot, renderedBtn);
             }
         }
     }
@@ -147,7 +141,8 @@ final class StorageUnitGuiRenderer {
     ) {
         if (plugin == null || (!StorageUnitChest.hasDynamicPlaceholdersForTitle(titleMiniMessage)
                 && !AbstractAetherChest.hasOwnerPlaceholders(titleMiniMessage)
-                && !AbstractAetherChest.hasPageOrParentPlaceholders(titleMiniMessage))) {
+                && !AbstractAetherChest.hasPageOrParentPlaceholders(titleMiniMessage)
+                && !CompiledPlaceholderTemplate.hasPotentialToken(titleMiniMessage))) {
             return uiChest.getProfile().visuals().titleComponent();
         }
         String exactStr = NumberFormatUtil.formatExact(snap.amount());
@@ -174,7 +169,10 @@ final class StorageUnitGuiRenderer {
                 .resolver(Placeholder.unparsed("parent_owner", ownerName))
                 .resolver(Placeholder.unparsed("placer", placerName))
                 .build();
-        return plugin.getMessageService().deserialize(titleMiniMessage, resolver);
+        org.bukkit.OfflinePlayer owner = backingChest.getPlacer() != null && org.bukkit.Bukkit.getServer() != null
+                ? org.bukkit.Bukkit.getOfflinePlayer(backingChest.getPlacer())
+                : null;
+        return plugin.getMessageService().renderExternal(owner, null, titleMiniMessage, resolver);
     }
 
     public static Component resolveItemName(org.bukkit.inventory.ItemStack stack) {

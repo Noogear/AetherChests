@@ -37,11 +37,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Manages active, unloaded, resident-shared, and linked chests with chunk-merged Folia region tickers.
@@ -54,6 +56,16 @@ public final class ChestManager {
 
     final AetherChestsPlugin plugin;
     final DatabaseService databaseService;
+    private final com.aether.hook.permission.PermissionLimitResolver limitResolver =
+            new com.aether.hook.permission.PermissionLimitResolver(3_000L);
+
+    private record OwnerProfileRef(UUID ownerId, String profileIdLower) {
+    }
+
+    private static final class OwnerChestCounters {
+        final AtomicInteger total = new AtomicInteger();
+        final ConcurrentHashMap<String, AtomicInteger> byProfile = new ConcurrentHashMap<>();
+    }
 
     final Map<BlockPos, AbstractAetherChest> activeChests = new ConcurrentHashMap<>();
     final Map<ChunkKey, Set<AbstractAetherChest>> chestsByChunk = new ConcurrentHashMap<>();
@@ -61,6 +73,9 @@ public final class ChestManager {
     final Map<ChunkKey, Map<BlockPos, UnloadedChestData>> unloadedByChunk = new ConcurrentHashMap<>();
     final Map<BlockPos, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
     final Map<BlockPos, Set<BlockPos>> linkedChildrenByParent = new ConcurrentHashMap<>();
+    final Map<BlockPos, OwnerProfileRef> chestOwnerIndex = new ConcurrentHashMap<>();
+    final Map<UUID, OwnerChestCounters> ownerChestCounters = new ConcurrentHashMap<>();
+    final Map<UUID, Set<AbstractAetherChest>> activeChestsByOwner = new ConcurrentHashMap<>();
     final Object[] activationStripes = createStripes();
 
     ScheduledTask autoSaveTask;
@@ -89,6 +104,12 @@ public final class ChestManager {
             unloadedByChunk.putAll(loaded);
             residentParents.clear();
             linkedChildrenByParent.clear();
+            resetOwnerIndex();
+            for (Map<BlockPos, UnloadedChestData> chunkMap : loaded.values()) {
+                for (UnloadedChestData data : chunkMap.values()) {
+                    indexChest(data.position(), data.placer(), data.profile().id());
+                }
+            }
 
             reconcileLoadedLinks(loaded);
 
@@ -334,11 +355,12 @@ public final class ChestManager {
                 return false;
             }
         }
-        int maxPerPlayer = limits.maxPerPlayer();
+        int maxPerPlayer = resolveEffectivePlayerLimit(player);
         int maxForProfile = limits.maxForProfile(profile.id());
-        if (maxPerPlayer > 0 || maxForProfile > 0) {
-            int[] counts = countPlayerChests(player.getUniqueId(), profile.id());
-            if (maxPerPlayer > 0 && counts[0] >= maxPerPlayer) {
+        if ((maxPerPlayer > 0 && maxPerPlayer != Integer.MAX_VALUE) || maxForProfile > 0) {
+            UUID playerId = player.getUniqueId();
+            if (maxPerPlayer > 0 && maxPerPlayer != Integer.MAX_VALUE
+                    && countPlayerTotalChests(playerId) >= maxPerPlayer) {
                 plugin.getMessageService().send(
                         player,
                         "chest.limit-player-reached",
@@ -346,7 +368,7 @@ public final class ChestManager {
                 );
                 return false;
             }
-            if (maxForProfile > 0 && counts[1] >= maxForProfile) {
+            if (maxForProfile > 0 && countPlayerProfileChests(playerId, profile.id()) >= maxForProfile) {
                 plugin.getMessageService().send(
                         player,
                         "chest.limit-profile-reached",
@@ -356,6 +378,154 @@ public final class ChestManager {
             }
         }
         return true;
+    }
+
+    /**
+     * Resolves the effective max chest limit for {@code player} combining {@code limits.max-per-player},
+     * {@code limits.groups}, and {@code aetherchests.limit.<N>} numeric permissions.
+     * Returns {@code 0} or {@link Integer#MAX_VALUE} for unlimited.
+     */
+    public int resolveEffectivePlayerLimit(Player player) {
+        if (player == null) {
+            return 0;
+        }
+        MainConfig.PlacementLimitSettings limits = plugin.getPluginConfig().limits();
+        int base = limits.maxPerPlayer();
+        int resolved = limitResolver.resolveMaxLimit(
+                player,
+                "player-chests",
+                "aetherchests.bypass.limit",
+                "aetherchests.limit.",
+                limits.groups(),
+                base > 0 ? base : -1
+        );
+        if (resolved == Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return Math.max(0, resolved);
+    }
+
+    public int countPlayerTotalChests(UUID playerId) {
+        if (playerId == null) {
+            return 0;
+        }
+        OwnerChestCounters counters = ownerChestCounters.get(playerId);
+        return counters != null ? Math.max(0, counters.total.get()) : 0;
+    }
+
+    public int countPlayerProfileChests(UUID playerId, String profileId) {
+        if (playerId == null || profileId == null || profileId.isEmpty()) {
+            return 0;
+        }
+        OwnerChestCounters counters = ownerChestCounters.get(playerId);
+        if (counters == null) {
+            return 0;
+        }
+        AtomicInteger count = counters.byProfile.get(profileId.toLowerCase(Locale.ROOT));
+        return count != null ? Math.max(0, count.get()) : 0;
+    }
+
+    public int getActiveChestCount() {
+        return activeChests.size();
+    }
+
+    public Collection<AbstractAetherChest> getOwnerActiveChests(UUID ownerId) {
+        if (ownerId == null) {
+            return Collections.emptyList();
+        }
+        Set<AbstractAetherChest> set = activeChestsByOwner.get(ownerId);
+        return set != null ? set : Collections.emptyList();
+    }
+
+    void resetOwnerIndex() {
+        chestOwnerIndex.clear();
+        ownerChestCounters.clear();
+        activeChestsByOwner.clear();
+    }
+
+    void indexChest(BlockPos pos, @Nullable UUID ownerId, @Nullable String profileId) {
+        if (pos == null || ownerId == null || profileId == null || profileId.isEmpty()) {
+            return;
+        }
+        String profileLower = profileId.toLowerCase(Locale.ROOT);
+        chestOwnerIndex.compute(pos, (p, prev) -> {
+            if (prev != null && prev.ownerId().equals(ownerId) && prev.profileIdLower().equals(profileLower)) {
+                return prev;
+            }
+            if (prev != null) {
+                adjustOwnerCounter(prev.ownerId(), prev.profileIdLower(), -1);
+            }
+            adjustOwnerCounter(ownerId, profileLower, 1);
+            return new OwnerProfileRef(ownerId, profileLower);
+        });
+    }
+
+    void unindexChest(@Nullable BlockPos pos) {
+        if (pos == null) {
+            return;
+        }
+        chestOwnerIndex.computeIfPresent(pos, (p, prev) -> {
+            adjustOwnerCounter(prev.ownerId(), prev.profileIdLower(), -1);
+            return null;
+        });
+    }
+
+    void unindexWorld(String worldName) {
+        if (worldName == null || worldName.isEmpty()) {
+            return;
+        }
+        for (BlockPos pos : List.copyOf(chestOwnerIndex.keySet())) {
+            if (worldName.equalsIgnoreCase(pos.world())) {
+                unindexChest(pos);
+            }
+        }
+    }
+
+    void registerActiveOwnerChest(AbstractAetherChest chest) {
+        UUID owner = chest.getPlacer();
+        if (owner != null) {
+            activeChestsByOwner.computeIfAbsent(owner, k -> ConcurrentHashMap.newKeySet()).add(chest);
+        }
+    }
+
+    void unregisterActiveOwnerChest(AbstractAetherChest chest) {
+        UUID owner = chest.getPlacer();
+        if (owner == null) {
+            return;
+        }
+        activeChestsByOwner.computeIfPresent(owner, (id, set) -> {
+            set.remove(chest);
+            return set.isEmpty() ? null : set;
+        });
+    }
+
+    private void adjustOwnerCounter(UUID ownerId, String profileLower, int delta) {
+        ownerChestCounters.compute(ownerId, (id, counters) -> {
+            if (delta > 0) {
+                OwnerChestCounters c = counters != null ? counters : new OwnerChestCounters();
+                c.total.addAndGet(delta);
+                c.byProfile.compute(profileLower, (p, cnt) -> {
+                    AtomicInteger a = cnt != null ? cnt : new AtomicInteger();
+                    a.addAndGet(delta);
+                    return a;
+                });
+                return c;
+            }
+            if (counters == null) {
+                return null;
+            }
+            counters.byProfile.computeIfPresent(profileLower, (p, cnt) -> cnt.addAndGet(delta) <= 0 ? null : cnt);
+            return counters.total.addAndGet(delta) <= 0 ? null : counters;
+        });
+    }
+
+    public void invalidatePlayerLimitCache(UUID playerId) {
+        limitResolver.invalidatePlayer(playerId);
+    }
+
+    public void invalidateLimitCache() {
+        limitResolver.invalidateAll();
+        StorageUnitGuiRenderer.invalidateTemplateCache();
     }
 
     private int countChestsInChunk(ChunkKey chunkKey) {
@@ -373,38 +543,6 @@ public final class ChestManager {
             count += unloaded.size();
         }
         return count;
-    }
-
-    private int[] countPlayerChests(UUID playerId, String profileId) {
-        int total = 0;
-        int matchingProfile = 0;
-        for (AbstractAetherChest chest : activeChests.values()) {
-            if (!chest.isRemoved() && chest.isOwnedBy(playerId)) {
-                total++;
-                if (chest.getProfile().id().equalsIgnoreCase(profileId)) {
-                    matchingProfile++;
-                }
-            }
-        }
-        for (AbstractAetherChest chest : residentParents.values()) {
-            if (!chest.isRemoved() && chest.isOwnedBy(playerId)) {
-                total++;
-                if (chest.getProfile().id().equalsIgnoreCase(profileId)) {
-                    matchingProfile++;
-                }
-            }
-        }
-        for (Map<BlockPos, UnloadedChestData> chunkMap : unloadedByChunk.values()) {
-            for (UnloadedChestData data : chunkMap.values()) {
-                if (playerId.equals(data.placer())) {
-                    total++;
-                    if (data.profile().id().equalsIgnoreCase(profileId)) {
-                        matchingProfile++;
-                    }
-                }
-            }
-        }
-        return new int[]{total, matchingProfile};
     }
 
     public boolean validateLinkedChestPlacement(Player player, @Nullable AbstractAetherChest parent) {
@@ -773,7 +911,10 @@ public final class ChestManager {
             existing.setCustomCarrier(true);
             if (!AbstractAetherChest.UNKNOWN_PLACER.equals(placer)
                     && AbstractAetherChest.UNKNOWN_PLACER.equals(existing.getPlacer())) {
+                unregisterActiveOwnerChest(existing);
                 existing.setPlacer(placer, placerName);
+                registerActiveOwnerChest(existing);
+                indexChest(pos, existing.getPlacer(), existing.getProfile().id());
                 existing.markDirty();
             } else if (placer != null && existing.isOwnedBy(placer)
                     && placerName != null && !placerName.isBlank()
@@ -784,6 +925,7 @@ public final class ChestManager {
             if (overrideWithItemProfile && !existing.getProfile().id().equalsIgnoreCase(profile.id())) {
                 if (existing.getChestType() == profile.chestType()) {
                     existing.updateProfile(profile);
+                    indexChest(pos, existing.getPlacer(), profile.id());
                     existing.markDirty();
                 } else {
                     removeChest(existing);
@@ -887,6 +1029,8 @@ public final class ChestManager {
         synchronized (activationStripe(pos)) {
             activeChests.remove(pos);
             residentParents.remove(pos);
+            unregisterActiveOwnerChest(chest);
+            unindexChest(pos);
             Set<AbstractAetherChest> chunkSet = chestsByChunk.get(chunkKey);
             if (chunkSet != null) {
                 chunkSet.remove(chest);

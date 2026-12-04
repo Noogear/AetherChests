@@ -304,6 +304,10 @@ public final class PluginConfig {
         return mainHandle.get().hooks();
     }
 
+    public com.aether.protection.ProtectionConfig protection() {
+        return mainHandle.get().protection();
+    }
+
     public MainConfig.CraftEngineSettings craftEngine() {
         return mainHandle.get().craftengine();
     }

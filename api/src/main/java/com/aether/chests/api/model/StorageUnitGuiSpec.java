@@ -1,6 +1,5 @@
 package com.aether.chests.api.model;
 
-import org.bukkit.Material;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -9,6 +8,7 @@ import java.util.Map;
 /**
  * Immutable 5-slot Hopper GUI display configuration embedded under {@code visuals.gui}
  * exclusively for {@code STORAGE_UNIT} chest profiles.
+ * Supports both vanilla {@code Material} names and custom item specs ({@code ce:} / {@code ia:} / {@code nexo:} / {@code oraxen:}).
  */
 public record StorageUnitGuiSpec(
         EmptyDisplaySpec emptyDisplayItem,
@@ -22,8 +22,9 @@ public record StorageUnitGuiSpec(
         TOGGLE_VOID_EXCESS,
         STATS
     }
+
     public static final EmptyDisplaySpec DEFAULT_EMPTY = new EmptyDisplaySpec(
-            Material.BLACK_STAINED_GLASS_PANE,
+            "BLACK_STAINED_GLASS_PANE",
             "<gray>空存储单元",
             List.of(
                     "<dark_gray>────────────────────",
@@ -38,8 +39,7 @@ public record StorageUnitGuiSpec(
             null,
             null,
             null,
-            List.of(),
-            null
+            List.of()
     );
 
     public static final FilledDisplaySpec DEFAULT_FILLED = new FilledDisplaySpec(
@@ -67,7 +67,7 @@ public record StorageUnitGuiSpec(
     }
 
     public record EmptyDisplaySpec(
-            Material material,
+            String material,
             String name,
             List<String> lore,
             boolean glow,
@@ -76,15 +76,13 @@ public record StorageUnitGuiSpec(
             @Nullable Integer customModelData,
             @Nullable String head,
             @Nullable String color,
-            List<String> itemFlags,
-            @Nullable String craftEngineId
+            List<String> itemFlags
     ) {
         public EmptyDisplaySpec {
-            if (material == null) material = Material.BLACK_STAINED_GLASS_PANE;
+            material = (material == null || material.isBlank()) ? "BLACK_STAINED_GLASS_PANE" : material.trim();
             if (name == null) name = DEFAULT_EMPTY.name();
             lore = lore != null ? List.copyOf(lore) : List.of();
             itemFlags = itemFlags != null ? List.copyOf(itemFlags) : List.of();
-            craftEngineId = (craftEngineId != null && !craftEngineId.isBlank()) ? craftEngineId.trim() : null;
         }
     }
 
@@ -101,8 +99,7 @@ public record StorageUnitGuiSpec(
     public record QuickButtonSpec(
             int slot,
             ButtonAction action,
-            Material material,
-            @Nullable String craftEngineId,
+            String material,
             String name,
             List<String> lore,
             boolean glow,
@@ -115,8 +112,7 @@ public record StorageUnitGuiSpec(
     ) {
         public QuickButtonSpec {
             if (action == null) action = ButtonAction.NONE;
-            if (material == null) material = Material.CHEST;
-            craftEngineId = (craftEngineId != null && !craftEngineId.isBlank()) ? craftEngineId.trim() : null;
+            material = (material == null || material.isBlank()) ? "CHEST" : material.trim();
             if (name == null) name = "";
             lore = lore != null ? List.copyOf(lore) : List.of();
             itemFlags = itemFlags != null ? List.copyOf(itemFlags) : List.of();

@@ -16,7 +16,6 @@ import com.aether.chests.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
-import com.aether.chests.hook.protection.ProtectionService;
 import com.aether.chests.platform.NmsPlatformLoader;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.service.SuctionService;

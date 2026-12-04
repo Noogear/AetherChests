@@ -2,7 +2,7 @@
 # AetherChests 主配置文件
 # 适配 Paper & Folia 1.21.4+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
 # ==============================================================================
-config-version: 3
+config-version: 4
 
 locale: "zh_CN"
 
@@ -89,13 +89,27 @@ limits:
   max-per-player: 0
   max-per-chunk: 0
   max-per-profile: {}
+  # 可选权限组放置上限覆盖（同时支持 aetherchests.limit.<数量> 数值权限节点）
+  groups: {}
 
-# 第三方联动与保护钩子开关
+# 第三方联动开关
 hooks:
   vault-enabled: true
   prefer-sell-command: false
-  protection-enabled: true
-  excluded-protection-plugins:
+  placeholder-api-enabled: true
+  parse-external-placeholders: true
+
+# 统一领地与空岛保护校验配置（aether-protection）
+protection:
+  enabled: true
+  probe-mode: BREAK
+  probe-policy: ANY_ALLOW
+  ignored-worlds: []
+  ignored-listeners: []
+  report-culprit: true
+  cache-seconds: 30
+  log-denials: false
+  excluded-plugins:
     - "CraftEngine"
 
 # CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）

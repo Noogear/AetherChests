@@ -1,6 +1,7 @@
 package com.aether.chests.config;
 
 import com.aether.config.paper.MessageBundle;
+import com.aether.item.CustomItemRegistry;
 import com.aether.item.GuiItemSpec;
 import com.aether.item.GuiItems;
 
@@ -846,18 +847,7 @@ public final class ChestProfileParser {
         if (gui.has("empty-display-item")) {
             ConfigSection empty = gui.section("empty-display-item");
             empty.warnUnknownKeys(EMPTY_GUI_ITEM_KEYS);
-            ParsedCarrierMaterial parsedMat = empty.has("material")
-                    ? parseCarrierMaterial(
-                            empty,
-                            mat -> mat != null && (Bukkit.getServer() == null || mat.isItem()),
-                            "Empty CraftEngine item id in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE.",
-                            mat -> "Unsupported GUI item material in empty-display-item; falling back to BLACK_STAINED_GLASS_PANE."
-                    )
-                    : new ParsedCarrierMaterial(StorageUnitGuiSpec.DEFAULT_EMPTY.material(), null);
-            Material mat = parsedMat.vanillaMaterial();
-            if (parsedMat.craftEngineId() == null && !empty.has("material")) {
-                mat = StorageUnitGuiSpec.DEFAULT_EMPTY.material();
-            }
+            String matSpec = parseFlexibleItemMaterial(empty, StorageUnitGuiSpec.DEFAULT_EMPTY.material());
             String eName = empty.getString("name", StorageUnitGuiSpec.DEFAULT_EMPTY.name());
             List<String> eLore = empty.has("lore") ? empty.getStringList("lore") : StorageUnitGuiSpec.DEFAULT_EMPTY.lore();
             boolean eGlow = empty.getBoolean("glow", false);
@@ -868,7 +858,7 @@ public final class ChestProfileParser {
             String eColor = empty.getString("color", null);
             List<String> eFlags = empty.getStringList("item-flags");
             emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(
-                    mat, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags, parsedMat.craftEngineId()
+                    matSpec, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags
             );
         }
 
@@ -913,19 +903,11 @@ public final class ChestProfileParser {
                         StorageUnitGuiSpec.ButtonAction.class,
                         StorageUnitGuiSpec.ButtonAction.NONE
                 );
-                ParsedCarrierMaterial parsedBtnMat = btn.has("material")
-                        ? parseCarrierMaterial(
-                                btn,
-                                m -> m != null && (Bukkit.getServer() == null || m.isItem()),
-                                "Empty CraftEngine item id in quick-button.",
-                                m -> "Unsupported material in quick-button; falling back to CHEST."
-                        )
-                        : new ParsedCarrierMaterial(Material.CHEST, null);
+                String btnMatSpec = parseFlexibleItemMaterial(btn, "CHEST");
                 quickButtons.put(slot, new StorageUnitGuiSpec.QuickButtonSpec(
                         slot,
                         action != null ? action : StorageUnitGuiSpec.ButtonAction.NONE,
-                        parsedBtnMat.vanillaMaterial(),
-                        parsedBtnMat.craftEngineId(),
+                        btnMatSpec,
                         btn.getString("name", ""),
                         btn.getStringList("lore"),
                         btn.getBoolean("glow", false),
@@ -940,6 +922,42 @@ public final class ChestProfileParser {
         }
 
         return new StorageUnitGuiSpec(emptySpec, filledSpec, quickButtons);
+    }
+
+    private static String parseFlexibleItemMaterial(ConfigSection section, String fallback) {
+        if (!section.has("material")) {
+            return fallback;
+        }
+        ConfigValue matVal = section.valueExact("material");
+        String raw = matVal.asString(null);
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String trimmed = raw.trim();
+        if (CustomItemRegistry.hasPrefix(trimmed)) {
+            int colon = trimmed.indexOf(':');
+            if (colon < 0 || trimmed.substring(colon + 1).isBlank()) {
+                section.diagnostics().warn(
+                        DiagnosticCategory.VALIDATION,
+                        matVal.span(),
+                        matVal.path(),
+                        "Empty custom item id in '" + trimmed + "'; falling back to " + fallback + "."
+                );
+                return fallback;
+            }
+            return trimmed;
+        }
+        Material mat = Material.matchMaterial(trimmed);
+        if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
+            section.diagnostics().warn(
+                    DiagnosticCategory.VALIDATION,
+                    matVal.span(),
+                    matVal.path(),
+                    "Unsupported GUI item material '" + trimmed + "'; falling back to " + fallback + "."
+            );
+            return fallback;
+        }
+        return mat.name();
     }
 
 }

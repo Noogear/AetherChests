@@ -34,6 +34,7 @@ dependencies {
     compileOnly(libs.packetevents.spigot)
 
     testImplementation(libs.paper.api)
+    testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -53,4 +54,5 @@ tasks.named<Test>("test") {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release.set(21)
+    options.compilerArgs.add("-parameters")
 }

@@ -11,6 +11,7 @@ import com.aether.config.view.ConfigValue;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.model.ParticleSpec;
 import com.aether.item.CustomItemRegistry;
+import com.aether.protection.ProtectionCodecs;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
@@ -159,6 +160,7 @@ public final class AetherCodecs {
 
     public static CodecRegistry registerDefaults(CodecRegistry registry) {
         PaperCodecs.registerDefaults(registry);
+        ProtectionCodecs.registerDefaults(registry);
         return registry
                 .register(ParticleSpec.class, PARTICLE_SPEC)
                 .register(ItemMatcher.class, ITEM_MATCHER)

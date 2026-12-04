@@ -88,6 +88,10 @@ final class PacketHologramBackend {
         return hologram;
     }
 
+    com.aether.packet.PacketDispatcher dispatcher() {
+        return manager.dispatcher();
+    }
+
     boolean updateText(TextHologram hologram, @Nullable Component nextText) {
         if (nextText == null) {
             if (hologram.renderMode() != RenderMode.NONE) {

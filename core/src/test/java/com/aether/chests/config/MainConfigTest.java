@@ -229,10 +229,11 @@ class MainConfigTest {
         assertEquals(12, unit.visuals().hologram().blockLight());
         assertEquals(15, unit.visuals().hologram().skyLight());
         assertEquals(1.25f, unit.visuals().hologram().textScaleY());
-        assertEquals("custom:empty_slot", unit.visuals().gui().emptyDisplayItem().craftEngineId());
+        assertEquals("craftengine:custom:empty_slot", unit.visuals().gui().emptyDisplayItem().material());
         assertEquals(1, unit.visuals().gui().quickButtons().size());
         assertEquals(com.aether.chests.api.model.StorageUnitGuiSpec.ButtonAction.DEPOSIT_ALL,
                 unit.visuals().gui().quickButtons().get(0).action());
+        assertEquals("HOPPER", unit.visuals().gui().quickButtons().get(0).material());
 
         var chestDiag = new com.aether.config.diagnostic.ConfigDiagnostics();
         String chestYaml = """

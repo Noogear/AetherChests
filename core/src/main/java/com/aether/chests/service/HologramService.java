@@ -11,7 +11,11 @@ import com.aether.chests.config.MainConfig;
 import com.aether.chests.util.ItemUtil;
 import com.aether.common.format.NumberFormatUtil;
 import com.aether.common.metrics.SlidingWindowCounter;
+import com.aether.text.placeholder.CompiledPlaceholderTemplate;
+import com.aether.text.placeholder.ExternalPlaceholderBackend;
+import com.aether.text.placeholder.PlaceholderEvalScope;
 import com.aether.hologram.ItemHologram;
+import com.aether.hologram.RenderMode;
 import com.aether.hologram.TextHologram;
 import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
@@ -24,6 +28,7 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -406,8 +411,27 @@ public final class HologramService {
         return emptyIconTemplates.computeIfAbsent(material, ItemStack::new);
     }
 
-    private static @Nullable Component renderLines(List<String> lines, TagResolver resolver) {
-        return HologramTextFormatter.renderLinesToComponent(MiniMessage.miniMessage(), lines, resolver);
+    private static @Nullable Component renderLines(
+            CompiledPlaceholderTemplate compiled,
+            @Nullable String[] preEvaluatedValues,
+            List<String> rawLines,
+            TagResolver resolver,
+            @Nullable ExternalPlaceholderBackend extBackend,
+            @Nullable OfflinePlayer owner,
+            @Nullable Player viewer
+    ) {
+        if (extBackend != null && extBackend.isAvailable() && !compiled.isStatic()) {
+            return HologramTextFormatter.renderCompiled(
+                    MiniMessage.miniMessage(),
+                    compiled,
+                    preEvaluatedValues,
+                    extBackend,
+                    owner,
+                    viewer,
+                    resolver
+            );
+        }
+        return HologramTextFormatter.renderLinesToComponent(MiniMessage.miniMessage(), rawLines, resolver);
     }
 
     private static @Nullable Component deserializeStatic(@Nullable String json) {
@@ -501,43 +525,45 @@ public final class HologramService {
             double defaultDistSq = cfg.viewDistanceSq();
             long nowMs = System.currentTimeMillis();
 
-            for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
-                int cx = pcx + dx;
-                for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                    CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(new ChunkKey(worldName, cx, pcz + dz));
-                    if (bucket == null || bucket.isEmpty()) {
-                        continue;
-                    }
-                    for (int i = 0, len = bucket.size(); i < len; i++) {
-                        ChestHologramEntry entry = bucket.get(i);
-                        if (entry.removed || entry.pureStatic) {
+            try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
+                for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
+                    int cx = pcx + dx;
+                    for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
+                        CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(new ChunkKey(worldName, cx, pcz + dz));
+                        if (bucket == null || bucket.isEmpty()) {
                             continue;
                         }
-                        double ddx = entry.centerX - px;
-                        double ddy = entry.centerY - py;
-                        double ddz = entry.centerZ - pz;
-                        double entryDist = entry.spec.viewDistance() > 0.0 ? entry.spec.viewDistance() : -1.0;
-                        double limitSq = entryDist > 0.0 ? (entryDist * entryDist) : defaultDistSq;
-                        if ((ddx * ddx + ddy * ddy + ddz * ddz) <= limitSq) {
-                            entry.evaluateIfNeeded(b, nowMs);
+                        for (int i = 0, len = bucket.size(); i < len; i++) {
+                            ChestHologramEntry entry = bucket.get(i);
+                            if (entry.removed || entry.pureStatic) {
+                                continue;
+                            }
+                            double ddx = entry.centerX - px;
+                            double ddy = entry.centerY - py;
+                            double ddz = entry.centerZ - pz;
+                            double entryDist = entry.spec.viewDistance() > 0.0 ? entry.spec.viewDistance() : -1.0;
+                            double limitSq = entryDist > 0.0 ? (entryDist * entryDist) : defaultDistSq;
+                            if ((ddx * ddx + ddy * ddy + ddz * ddz) <= limitSq) {
+                                entry.evaluateIfNeeded(b, player, nowMs);
+                            }
                         }
                     }
                 }
-            }
 
-            long curTopology = topologyVersion.get();
-            boolean needsSpatialSync = lastWorld == null
-                    || curTopology != lastTopologyVersion
-                    || !worldName.equals(lastWorld)
-                    || distSq(px, py, pz, lastX, lastY, lastZ) >= MOVE_PRUNE_THRESHOLD_SQ;
+                long curTopology = topologyVersion.get();
+                boolean needsSpatialSync = lastWorld == null
+                        || curTopology != lastTopologyVersion
+                        || !worldName.equals(lastWorld)
+                        || distSq(px, py, pz, lastX, lastY, lastZ) >= MOVE_PRUNE_THRESHOLD_SQ;
 
-            if (needsSpatialSync) {
-                this.lastWorld = worldName;
-                this.lastX = px;
-                this.lastY = py;
-                this.lastZ = pz;
-                this.lastTopologyVersion = curTopology;
-                b.syncPlayer(player, loc, chunkRadius);
+                if (needsSpatialSync) {
+                    this.lastWorld = worldName;
+                    this.lastX = px;
+                    this.lastY = py;
+                    this.lastZ = pz;
+                    this.lastTopologyVersion = curTopology;
+                    b.syncPlayer(player, loc, chunkRadius);
+                }
             }
         }
 
@@ -581,9 +607,26 @@ public final class HologramService {
         final @Nullable Component staticMainComponent;
         final @Nullable Component staticEmptyComponent;
         final @Nullable Component staticInvalidatedComponent;
+        final CompiledPlaceholderTemplate compiledMain;
+        final CompiledPlaceholderTemplate compiledEmpty;
+        final CompiledPlaceholderTemplate compiledInvalidated;
+        final boolean viewerScoped;
+
+        private record ViewerRenderSnapshot(
+                long localStateVersion,
+                CompiledPlaceholderTemplate template,
+                List<String> rawLines,
+                TagResolver localResolver,
+                @Nullable OfflinePlayer owner
+        ) {
+        }
+
+        private record CachedViewerRender(long localStateVersion, @Nullable String[] extValues, Component component) {
+        }
 
         final Object evalLock = new Object();
         final long[] salesScratch = new long[2];
+        final ConcurrentHashMap<UUID, CachedViewerRender> perViewerCache = new ConcurrentHashMap<>();
 
         volatile boolean removed = false;
         long lastEvalMs = 0L;
@@ -594,6 +637,12 @@ public final class HologramService {
         @Nullable String lastOwnerName;
         @Nullable ItemStack lastBukkitIconTemplate;
         boolean lastIconWasEmptyFallback = false;
+        @Nullable String[] lastExternalValues;
+        boolean lastExternalEvaluated = false;
+        volatile @Nullable UUID cachedOwnerId;
+        volatile @Nullable OfflinePlayer cachedOwner;
+        volatile long viewerSnapshotVersion = 0L;
+        volatile @Nullable ViewerRenderSnapshot viewerRenderSnapshot;
 
         ChestHologramEntry(
                 HologramService service,
@@ -613,6 +662,12 @@ public final class HologramService {
             this.staticMainComponent = deserializeStatic(spec.staticLinesJson());
             this.staticEmptyComponent = deserializeStatic(spec.staticEmptyLinesJson());
             this.staticInvalidatedComponent = deserializeStatic(spec.staticInvalidatedLinesJson());
+            this.compiledMain = HologramTextFormatter.compileLines(spec.lines());
+            this.compiledEmpty = HologramTextFormatter.compileLines(spec.emptyLines());
+            this.compiledInvalidated = HologramTextFormatter.compileLines(spec.invalidatedLines());
+            this.viewerScoped = compiledMain.requiresViewer()
+                    || compiledEmpty.requiresViewer()
+                    || compiledInvalidated.requiresViewer();
             this.pureStatic = spec.isPureStaticRuntime();
 
             if (this.pureStatic) {
@@ -657,8 +712,11 @@ public final class HologramService {
                 this.iconHologram = null;
             }
 
+            if (this.viewerScoped) {
+                this.textHologram.setTextProvider(this::renderForViewer);
+            }
             if (!this.pureStatic) {
-                evaluateIfNeeded(backend, System.currentTimeMillis());
+                evaluateIfNeeded(backend, null, System.currentTimeMillis());
             }
         }
 
@@ -668,28 +726,82 @@ public final class HologramService {
 
         void destroy(PacketHologramBackend backend) {
             this.removed = true;
+            this.perViewerCache.clear();
             backend.unregister(textId);
             if (iconId != null) {
                 backend.unregister(iconId);
             }
         }
 
-        void evaluateIfNeeded(PacketHologramBackend backend, long nowMs) {
+        private @Nullable ExternalPlaceholderBackend activeExternalBackend() {
+            if (!spec.externalPlaceholders() || service.plugin == null
+                    || !service.plugin.getPluginConfig().hooks().parseExternalPlaceholders()) {
+                return null;
+            }
+            ExternalPlaceholderBackend backend = service.plugin.getMessageService().externalPlaceholderBackend();
+            return (backend != null && backend.isAvailable()) ? backend : null;
+        }
+
+        private @Nullable OfflinePlayer resolveOwnerCached(@Nullable UUID ownerId) {
+            if (ownerId == null || Bukkit.getServer() == null) {
+                return null;
+            }
+            Player online = Bukkit.getPlayer(ownerId);
+            if (online != null) {
+                return online;
+            }
+            OfflinePlayer cached = this.cachedOwner;
+            if (cached != null && ownerId.equals(this.cachedOwnerId)) {
+                return cached;
+            }
+            OfflinePlayer resolved = Bukkit.getOfflinePlayer(ownerId);
+            this.cachedOwnerId = ownerId;
+            this.cachedOwner = resolved;
+            return resolved;
+        }
+
+        private Component renderForViewer(Player viewer) {
+            ViewerRenderSnapshot snap = this.viewerRenderSnapshot;
+            if (snap == null) {
+                return Component.empty();
+            }
+            ExternalPlaceholderBackend ext = activeExternalBackend();
+            UUID viewerId = viewer.getUniqueId();
+            CachedViewerRender prev = perViewerCache.get(viewerId);
+            String[] nextVals = (ext != null && !snap.template().isStatic())
+                    ? snap.template().evaluateTokenValues(ext, snap.owner(), viewer)
+                    : null;
+            if (prev != null
+                    && prev.localStateVersion() == snap.localStateVersion()
+                    && CompiledPlaceholderTemplate.valuesEqual(prev.extValues(), nextVals)) {
+                return prev.component();
+            }
+            Component rendered = renderLines(
+                    snap.template(), nextVals, snap.rawLines(), snap.localResolver(), ext, snap.owner(), viewer
+            );
+            Component safe = rendered != null ? rendered : Component.empty();
+            perViewerCache.put(viewerId, new CachedViewerRender(snap.localStateVersion(), nextVals, safe));
+            return safe;
+        }
+
+        void evaluateIfNeeded(PacketHologramBackend backend, @Nullable Player viewer, long nowMs) {
             if (pureStatic || removed) {
                 return;
             }
-            if (lastEvalMs != 0L && refreshIntervalMs > 0L && (nowMs - lastEvalMs) < refreshIntervalMs) {
-                return;
+            boolean intervalElapsed = lastEvalMs == 0L || refreshIntervalMs <= 0L || (nowMs - lastEvalMs) >= refreshIntervalMs;
+            if (intervalElapsed) {
+                synchronized (evalLock) {
+                    if (removed) {
+                        return;
+                    }
+                    if (lastEvalMs == 0L || refreshIntervalMs <= 0L || (nowMs - lastEvalMs) >= refreshIntervalMs) {
+                        lastEvalMs = nowMs;
+                        evaluateLocked(backend, nowMs);
+                    }
+                }
             }
-            synchronized (evalLock) {
-                if (removed) {
-                    return;
-                }
-                if (lastEvalMs != 0L && refreshIntervalMs > 0L && (nowMs - lastEvalMs) < refreshIntervalMs) {
-                    return;
-                }
-                lastEvalMs = nowMs;
-                evaluateLocked(backend, nowMs);
+            if (viewerScoped && viewer != null && textHologram.renderMode() == RenderMode.NEARBY) {
+                textHologram.refreshDynamicForViewer(viewer, backend.dispatcher());
             }
         }
 
@@ -699,14 +811,49 @@ public final class HologramService {
             }
             MainConfig.HologramSettings cfg = service.hologramConfig;
             boolean compact = service.plugin.getPluginConfig().settings().compactNumberFormat();
+            ExternalPlaceholderBackend extBackend = activeExternalBackend();
 
             if (chest.isLinkedInvalidated()) {
                 String ownerName = spec.ownerPlaceholders() ? chest.resolveOwnerDisplayName() : null;
-                if (lastStateKind == STATE_INVALIDATED && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName))) {
+                boolean localUnchanged = lastStateKind == STATE_INVALIDATED
+                        && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName));
+                boolean useInvLines = !spec.invalidatedLines().isEmpty();
+                CompiledPlaceholderTemplate activeTpl = useInvLines ? compiledInvalidated : compiledMain;
+                List<String> targetLines = useInvLines ? spec.invalidatedLines() : spec.lines();
+                OfflinePlayer owner = (extBackend != null && !activeTpl.isStatic()) ? resolveOwnerCached(chest.getPlacer()) : null;
+
+                if (viewerScoped && activeTpl.requiresViewer()) {
+                    if (localUnchanged && viewerRenderSnapshot != null) {
+                        return;
+                    }
+                    lastOwnerName = ownerName;
+                    lastStateKind = STATE_INVALIDATED;
+                    boolean flipped = clearIconLocked(backend);
+                    TagResolver.Builder builder = TagResolver.builder();
+                    addOwnerResolvers(builder, chest, chest, ownerName);
+                    publishViewerSnapshot(activeTpl, targetLines, builder.build(), owner);
+                    if (textHologram.renderMode() != RenderMode.NEARBY) {
+                        textHologram.renderMode(RenderMode.NEARBY);
+                        flipped = true;
+                    }
+                    if (flipped) {
+                        service.topologyVersion.incrementAndGet();
+                    }
+                    return;
+                }
+
+                String[] nextExtVals = (extBackend != null && !activeTpl.isStatic())
+                        ? activeTpl.evaluateTokenValues(extBackend, owner, null)
+                        : null;
+                boolean extUnchanged = (extBackend == null || activeTpl.isStatic())
+                        || (lastExternalEvaluated && CompiledPlaceholderTemplate.valuesEqual(lastExternalValues, nextExtVals));
+                if (localUnchanged && extUnchanged) {
                     return;
                 }
                 lastOwnerName = ownerName;
                 lastStateKind = STATE_INVALIDATED;
+                lastExternalValues = nextExtVals;
+                lastExternalEvaluated = extBackend != null && !activeTpl.isStatic();
                 boolean flipped = clearIconLocked(backend);
 
                 Component nextText;
@@ -715,10 +862,9 @@ public final class HologramService {
                 } else if (spec.invalidatedLines().isEmpty() && staticMainComponent != null) {
                     nextText = staticMainComponent;
                 } else {
-                    List<String> targetLines = spec.invalidatedLines().isEmpty() ? spec.lines() : spec.invalidatedLines();
                     TagResolver.Builder builder = TagResolver.builder();
                     addOwnerResolvers(builder, chest, chest, ownerName);
-                    nextText = renderLines(targetLines, builder.build());
+                    nextText = renderLines(activeTpl, nextExtVals, targetLines, builder.build(), extBackend, owner, null);
                 }
                 if (backend.updateText(textHologram, nextText) || flipped) {
                     service.topologyVersion.incrementAndGet();
@@ -739,12 +885,29 @@ public final class HologramService {
 
             if (backing instanceof StorageUnitChest storage) {
                 long ver = storage.getStateVersion();
-                if (lastStateKind != STATE_NONE
+                boolean localUnchanged = lastStateKind != STATE_NONE
                         && lastStateKind != STATE_INVALIDATED
                         && ver == lastSourceVersion
                         && (!spec.salesPlaceholders() || (curSalesScaled == lastSalesScaled && curSalesItems == lastSalesItems))
-                        && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName))) {
-                    return;
+                        && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName));
+                boolean likelyEmpty = lastStateKind == STATE_EMPTY;
+                boolean useEmptyGuess = likelyEmpty && !spec.emptyLines().isEmpty();
+                CompiledPlaceholderTemplate activeTpl = useEmptyGuess ? compiledEmpty : compiledMain;
+                OfflinePlayer owner = (extBackend != null && !activeTpl.isStatic()) ? resolveOwnerCached(backing.getPlacer()) : null;
+
+                if (viewerScoped && activeTpl.requiresViewer()) {
+                    if (localUnchanged && viewerRenderSnapshot != null) {
+                        return;
+                    }
+                } else {
+                    String[] probeExtVals = (localUnchanged && extBackend != null && !activeTpl.isStatic())
+                            ? activeTpl.evaluateTokenValues(extBackend, owner, null)
+                            : null;
+                    boolean extUnchanged = (extBackend == null || activeTpl.isStatic())
+                            || (lastExternalEvaluated && CompiledPlaceholderTemplate.valuesEqual(lastExternalValues, probeExtVals));
+                    if (localUnchanged && extUnchanged) {
+                        return;
+                    }
                 }
 
                 StorageUnitChest.HologramView view = storage.captureHologramView();
@@ -756,22 +919,12 @@ public final class HologramService {
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
                 boolean flipped = spec.iconEnabled() && updateIconLocked(backend, empty ? null : view.storedTemplate());
-                Component nextText = renderContainerLinesLocked(
-                        backing,
-                        cfg,
-                        compact,
-                        true,
-                        empty,
-                        view.maxAmount(),
-                        empty ? null : view.storedTemplate(),
-                        empty ? null : view.amount(),
-                        0L,
-                        1,
-                        ownerName,
-                        curSalesScaled,
-                        curSalesItems
+                boolean renderedFlipped = updateContainerTextLocked(
+                        backend, backing, cfg, compact, true, empty,
+                        view.maxAmount(), empty ? null : view.storedTemplate(), empty ? null : view.amount(),
+                        0L, 1, ownerName, curSalesScaled, curSalesItems, extBackend
                 );
-                if (backend.updateText(textHologram, nextText) || flipped) {
+                if (renderedFlipped || flipped) {
                     service.topologyVersion.incrementAndGet();
                 }
                 return;
@@ -784,15 +937,31 @@ public final class HologramService {
                         : RegularAetherChest.HologramSummary.EMPTY;
                 long sourceVer = needsSummary ? summary.version() : 0L;
 
-                if (lastStateKind != STATE_NONE
+                boolean localUnchanged = lastStateKind != STATE_NONE
                         && lastStateKind != STATE_INVALIDATED
                         && sourceVer == lastSourceVersion
                         && (!spec.salesPlaceholders() || (curSalesScaled == lastSalesScaled && curSalesItems == lastSalesItems))
-                        && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName))) {
-                    return;
+                        && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName));
+                boolean empty = needsSummary && summary.totalItems() <= 0L;
+                boolean useEmptyLines = empty && !spec.emptyLines().isEmpty();
+                CompiledPlaceholderTemplate activeTpl = useEmptyLines ? compiledEmpty : compiledMain;
+                OfflinePlayer owner = (extBackend != null && !activeTpl.isStatic()) ? resolveOwnerCached(backing.getPlacer()) : null;
+
+                if (viewerScoped && activeTpl.requiresViewer()) {
+                    if (localUnchanged && viewerRenderSnapshot != null) {
+                        return;
+                    }
+                } else {
+                    String[] probeExtVals = (localUnchanged && extBackend != null && !activeTpl.isStatic())
+                            ? activeTpl.evaluateTokenValues(extBackend, owner, null)
+                            : null;
+                    boolean extUnchanged = (extBackend == null || activeTpl.isStatic())
+                            || (lastExternalEvaluated && CompiledPlaceholderTemplate.valuesEqual(lastExternalValues, probeExtVals));
+                    if (localUnchanged && extUnchanged) {
+                        return;
+                    }
                 }
 
-                boolean empty = needsSummary && summary.totalItems() <= 0L;
                 lastSourceVersion = sourceVer;
                 lastSalesScaled = curSalesScaled;
                 lastSalesItems = curSalesItems;
@@ -801,28 +970,29 @@ public final class HologramService {
 
                 ItemStack primaryItem = (empty || !spec.iconEnabled()) ? null : summary.primaryItem();
                 boolean flipped = spec.iconEnabled() && updateIconLocked(backend, primaryItem);
-                Component nextText = renderContainerLinesLocked(
-                        backing,
-                        cfg,
-                        compact,
-                        false,
-                        empty,
-                        null,
-                        null,
-                        null,
-                        summary.totalItems(),
-                        summary.occupiedSlots(),
-                        ownerName,
-                        curSalesScaled,
-                        curSalesItems
+                boolean renderedFlipped = updateContainerTextLocked(
+                        backend, backing, cfg, compact, false, empty,
+                        null, null, null, summary.totalItems(), summary.occupiedSlots(),
+                        ownerName, curSalesScaled, curSalesItems, extBackend
                 );
-                if (backend.updateText(textHologram, nextText) || flipped) {
+                if (renderedFlipped || flipped) {
                     service.topologyVersion.incrementAndGet();
                 }
             }
         }
 
-        private @Nullable Component renderContainerLinesLocked(
+        private void publishViewerSnapshot(
+                CompiledPlaceholderTemplate template,
+                List<String> rawLines,
+                TagResolver localResolver,
+                @Nullable OfflinePlayer owner
+        ) {
+            long nextVer = ++viewerSnapshotVersion;
+            this.viewerRenderSnapshot = new ViewerRenderSnapshot(nextVer, template, rawLines, localResolver, owner);
+        }
+
+        private boolean updateContainerTextLocked(
+                PacketHologramBackend backend,
                 AbstractAetherChest backing,
                 MainConfig.HologramSettings cfg,
                 boolean compact,
@@ -835,51 +1005,59 @@ public final class HologramService {
                 int occupiedSlots,
                 @Nullable String ownerName,
                 long curSalesScaled,
-                long curSalesItems
+                long curSalesItems,
+                @Nullable ExternalPlaceholderBackend extBackend
         ) {
             if (empty && staticEmptyComponent != null) {
-                return staticEmptyComponent;
+                lastExternalValues = null;
+                lastExternalEvaluated = false;
+                return backend.updateText(textHologram, staticEmptyComponent);
             }
             boolean useEmptyLines = empty && !spec.emptyLines().isEmpty();
             if (!useEmptyLines && staticMainComponent != null) {
-                return staticMainComponent;
+                lastExternalValues = null;
+                lastExternalEvaluated = false;
+                return backend.updateText(textHologram, staticMainComponent);
             }
             List<String> targetLines = useEmptyLines ? spec.emptyLines() : spec.lines();
+            CompiledPlaceholderTemplate activeTpl = useEmptyLines ? compiledEmpty : compiledMain;
+            TagResolver resolver;
             if (isStorageUnit) {
                 TagResolver.Builder builder = TagResolver.builder();
                 addOwnerResolvers(builder, chest, backing, ownerName);
                 if (useEmptyLines || spec.storageUnitPlaceholders() || spec.containerPlaceholders()) {
                     addStorageUnitResolvers(
-                            builder,
-                            service.plugin,
-                            compact,
-                            empty,
-                            storageMaxAmount,
-                            displayItem,
-                            displayAmount
+                            builder, service.plugin, compact, empty, storageMaxAmount, displayItem, displayAmount
                     );
                 }
                 if (spec.salesPlaceholders()) {
                     addSalesResolvers(builder, service.plugin, cfg, curSalesScaled, curSalesItems, compact);
                 }
-                return renderLines(targetLines, builder.build());
+                resolver = builder.build();
+            } else {
+                String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
+                resolver = buildRegularChestTagResolver(
+                        service.plugin, spec, cfg, compact, empty, regularTotalItems, occupiedSlots,
+                        ownerName, placerName, backing.getProfile().displayName(), curSalesScaled, curSalesItems
+                );
             }
-            String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
-            TagResolver resolver = buildRegularChestTagResolver(
-                    service.plugin,
-                    spec,
-                    cfg,
-                    compact,
-                    empty,
-                    regularTotalItems,
-                    occupiedSlots,
-                    ownerName,
-                    placerName,
-                    backing.getProfile().displayName(),
-                    curSalesScaled,
-                    curSalesItems
-            );
-            return renderLines(targetLines, resolver);
+
+            OfflinePlayer owner = (extBackend != null && !activeTpl.isStatic()) ? resolveOwnerCached(backing.getPlacer()) : null;
+            if (viewerScoped && activeTpl.requiresViewer()) {
+                publishViewerSnapshot(activeTpl, targetLines, resolver, owner);
+                if (textHologram.renderMode() != RenderMode.NEARBY) {
+                    textHologram.renderMode(RenderMode.NEARBY);
+                    return true;
+                }
+                return false;
+            }
+            String[] extVals = (extBackend != null && !activeTpl.isStatic())
+                    ? activeTpl.evaluateTokenValues(extBackend, owner, null)
+                    : null;
+            lastExternalValues = extVals;
+            lastExternalEvaluated = extBackend != null && !activeTpl.isStatic();
+            Component nextText = renderLines(activeTpl, extVals, targetLines, resolver, extBackend, owner, null);
+            return backend.updateText(textHologram, nextText);
         }
 
         private boolean updateIconLocked(PacketHologramBackend backend, @Nullable ItemStack itemTemplate) {

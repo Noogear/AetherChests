@@ -2,6 +2,7 @@
 prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
 common:
+  player-only: "<red>该命令仅限玩家在游戏内执行。"
   no-permission: "<red>你没有权限执行此操作。"
   invalid-player: "<red>找不到在线玩家 <white><player></white>。"
   invalid-chest: "<red>未找到名为 <white><chest></white> 的箱子配置。"
@@ -93,3 +94,22 @@ sell:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────"
   line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
   footer: "<dark_gray>└─ <gray>本周期总收益: <gold>+<total></gold>"
+
+command:
+  desc:
+    give: "给予目标玩家指定类型的特殊箱子"
+    info: "查看指定箱子模板的详细配置参数"
+    list: "列出所有已加载的特殊箱子模板"
+    reload: "重载插件配置、箱子模板与语言文件"
+    save: "立即将变更中的箱子数据异步写入数据库"
+    status: "查看当前运行状态与活跃箱子统计"
+    notify: "开关个人自动售卖收益汇总提示"
+  help-header: "<gradient:#38bdf8:#818cf8><bold>═══ /<root> 命令帮助</bold></gradient> <gray>(<page>/<total_pages> · 共 <total> 条)</gray>"
+  help-entry: " <btn_suggest:'/<root> <literal> ':'<gray>点击自动填充命令</gray>'><aqua>/<root> <usage></aqua></btn_suggest> <dark_gray>[<category>]</dark_gray> <gray><desc></gray>"
+  help-empty: "<gray>当前没有可用的子命令。"
+  help-prev: "<btn_run:'/<root> help <prev_page><cat_suffix>':'<aqua>上一页</aqua>'><yellow>[◀ 上一页]</yellow></btn_run>"
+  help-next: "<btn_run:'/<root> help <next_page><cat_suffix>':'<aqua>下一页</aqua>'><yellow>[下一页 ▶]</yellow></btn_run>"
+  category:
+    admin: "管理"
+    inspect: "查询"
+    general: "通用"

@@ -80,9 +80,7 @@ public final class ItemUtil {
 
         while (remaining.signum() > 0 && stacksBudget > 0) {
             int chunk = remaining.min(maxInt).intValueExact();
-            ItemStack chunkStack = template.clone();
-            chunkStack.setAmount(chunk);
-            if (stackerProvider.dropItem(location, chunkStack, chunk)) {
+            if (stackerProvider.dropItem(location, template, chunk)) {
                 remaining = remaining.subtract(BigInteger.valueOf(chunk));
                 if (maxStacksOnDrop > 0) {
                     stacksBudget--;
