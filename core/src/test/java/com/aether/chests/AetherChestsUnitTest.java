@@ -1251,7 +1251,9 @@ class AetherChestsUnitTest {
                 true, null,
                 List.of("<gray>{owner}|{total_items}|{occupied_slots}|{item_name}|{amount_formatted}|{amount_exact}|{max_amount}"),
                 List.of(), List.of(),
-                Component::text
+                Component::text,
+                com.aether.chests.api.model.HologramSpec.IconMode.FIRST_ITEM,
+                -1, -1, 1.0f, 1.0f, 0.0f, 0.0f, -1.0
         );
         var regularResolver = com.aether.chests.service.HologramService.buildRegularChestTagResolver(
                 combinedSpec,
@@ -1315,7 +1317,7 @@ class AetherChestsUnitTest {
                 "test",
                 ChestType.CHEST,
                 ChestProfile.CarrierSpec.defaultVanilla(),
-                new ChestProfile.StorageSpec(54, 1, BigInteger.valueOf(-1)),
+                new ChestProfile.StorageSpec(54, 1, BigInteger.valueOf(-1), false, -1L, false, false, ItemMatcher.EMPTY, ItemMatcher.EMPTY),
                 new ChestProfile.SuctionSpec(
                         autoSuction,
                         suctionChunk,
@@ -1323,11 +1325,19 @@ class AetherChestsUnitTest {
                         rangeY,
                         rangeZ,
                         ItemMatcher.EMPTY,
-                        ItemMatcher.EMPTY
+                        ItemMatcher.EMPTY,
+                        0,
+                        0,
+                        0
                 ),
                 ChestProfile.SellSpec.DISABLED,
                 ChestProfile.InteractionSpec.DEFAULT,
-                new ChestProfile.VisualSpec("<gray>Test", Component.text("Test"), false, List.of(), List.of(), com.aether.chests.api.model.HologramSpec.DISABLED, com.aether.chests.api.model.StorageUnitGuiSpec.DEFAULT)
+                new ChestProfile.VisualSpec(
+                        "<gray>Test", Component.text("Test"), false, List.of(), List.of(),
+                        com.aether.chests.api.model.HologramSpec.DISABLED,
+                        com.aether.chests.api.model.StorageUnitGuiSpec.DEFAULT,
+                        ChestProfile.NavigationBarSpec.DISABLED
+                )
         );
     }
 

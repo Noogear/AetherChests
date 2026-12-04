@@ -122,7 +122,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         int usable = page.getSize() - 9;
         page.setUsableSize(usable);
         ItemStack filler = GuiItems.fromSpec(
-                new GuiItemSpec(nav.fillerMaterial().name(), 1, " ", List.of(), false, true, null, null, null, null, List.of(), null, Map.of(), null, null),
+                GuiItemSpec.filler(nav.fillerMaterial().name()),
                 nav.fillerMaterial(),
                 null,
                 List.of(),

@@ -84,7 +84,8 @@ final class StorageUnitGuiRenderer {
                                 e.material().name(), 1, e.name(), e.lore(),
                                 e.glow(), e.hideTooltip(), e.itemModel(), e.customModelData(),
                                 e.head(), e.color(), e.itemFlags(), null,
-                                Map.of(), null, null
+                                Map.of(), null, null, null, null, null, false, null, null, null,
+                                List.of(), List.of(), List.of(), List.of(), List.of()
                         ),
                         Material.BLACK_STAINED_GLASS_PANE
                 ));
@@ -116,7 +117,8 @@ final class StorageUnitGuiRenderer {
                                     btn.material().name(), 1, btn.name(), btn.lore(),
                                     btn.glow(), btn.hideTooltip(), btn.itemModel(), btn.customModelData(),
                                     btn.head(), btn.color(), btn.itemFlags(), null,
-                                    Map.of(), null, null
+                                    Map.of(), null, null, null, null, null, false, null, null, null,
+                                    List.of(), List.of(), List.of(), List.of(), List.of()
                             ),
                             Material.CHEST
                     );

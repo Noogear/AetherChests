@@ -67,53 +67,6 @@ public record HologramSpec(
         FIXED
     }
 
-    public HologramSpec(
-            boolean enabled,
-            boolean overrideParent,
-            long refreshIntervalTicks,
-            double offsetX,
-            double offsetY,
-            double offsetZ,
-            byte billboard,
-            float textScale,
-            int lineWidth,
-            int backgroundColor,
-            byte textOpacity,
-            byte styleFlags,
-            float viewRange,
-            boolean iconEnabled,
-            double iconOffsetX,
-            double iconOffsetY,
-            double iconOffsetZ,
-            float iconScale,
-            byte iconBillboard,
-            byte iconDisplayTransform,
-            boolean hideIconWhenEmpty,
-            @Nullable Material emptyIconMaterial,
-            List<String> lines,
-            List<String> emptyLines,
-            List<String> invalidatedLines,
-            boolean dynamicPlaceholders,
-            boolean storageUnitPlaceholders,
-            boolean containerPlaceholders,
-            boolean salesPlaceholders,
-            boolean ownerPlaceholders,
-            @Nullable String staticLinesJson,
-            @Nullable String staticEmptyLinesJson,
-            @Nullable String staticInvalidatedLinesJson
-    ) {
-        this(
-                enabled, overrideParent, refreshIntervalTicks,
-                offsetX, offsetY, offsetZ, billboard, textScale, lineWidth, backgroundColor, textOpacity,
-                styleFlags, viewRange, iconEnabled, iconOffsetX, iconOffsetY, iconOffsetZ, iconScale,
-                iconBillboard, iconDisplayTransform, hideIconWhenEmpty, emptyIconMaterial,
-                lines, emptyLines, invalidatedLines, dynamicPlaceholders,
-                storageUnitPlaceholders, containerPlaceholders, salesPlaceholders, ownerPlaceholders,
-                staticLinesJson, staticEmptyLinesJson, staticInvalidatedLinesJson,
-                (byte) 0, -1, -1, textScale, textScale, 0.0f, 0.0f, -1.0
-        );
-    }
-
     public IconMode resolvedIconMode() {
         int idx = iconMode & 0xFF;
         IconMode[] values = IconMode.values();
@@ -184,49 +137,16 @@ public record HologramSpec(
             false,
             null,
             null,
-            null
+            null,
+            (byte) 0,
+            -1,
+            -1,
+            1.0f,
+            1.0f,
+            0.0f,
+            0.0f,
+            -1.0
     );
-
-    public static HologramSpec compile(
-            boolean enabled,
-            boolean overrideParent,
-            long refreshIntervalTicks,
-            double offsetX,
-            double offsetY,
-            double offsetZ,
-            Display.Billboard billboard,
-            float textScale,
-            int lineWidth,
-            int backgroundColor,
-            byte textOpacity,
-            boolean shadow,
-            boolean seeThrough,
-            boolean defaultBackground,
-            TextDisplay.TextAlignment alignment,
-            float viewRange,
-            boolean iconEnabled,
-            double iconOffsetX,
-            double iconOffsetY,
-            double iconOffsetZ,
-            float iconScale,
-            Display.Billboard iconBillboard,
-            ItemDisplay.ItemDisplayTransform iconDisplayTransform,
-            boolean hideIconWhenEmpty,
-            @Nullable Material emptyIconMaterial,
-            List<String> lines,
-            List<String> emptyLines,
-            List<String> invalidatedLines,
-            Function<String, Component> componentRenderer
-    ) {
-        return compile(
-                enabled, overrideParent, refreshIntervalTicks,
-                offsetX, offsetY, offsetZ, billboard, textScale, lineWidth, backgroundColor, textOpacity,
-                shadow, seeThrough, defaultBackground, alignment, viewRange,
-                iconEnabled, iconOffsetX, iconOffsetY, iconOffsetZ, iconScale, iconBillboard, iconDisplayTransform,
-                hideIconWhenEmpty, emptyIconMaterial, lines, emptyLines, invalidatedLines, componentRenderer,
-                IconMode.FIRST_ITEM, -1, -1, textScale, textScale, 0.0f, 0.0f, -1.0
-        );
-    }
 
     public static HologramSpec compile(
             boolean enabled,

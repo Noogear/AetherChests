@@ -42,18 +42,6 @@ public record ChestProfile(
             boolean overrideParentBlock,
             int defaultItemAmount
     ) {
-        public CarrierSpec(
-                Material itemMaterial,
-                @Nullable ItemStack itemTemplate,
-                @Nullable String craftEngineItemId,
-                boolean inheritParentItem,
-                Material blockMaterial,
-                @Nullable String craftEngineBlockId,
-                boolean overrideParentBlock
-        ) {
-            this(itemMaterial, itemTemplate, craftEngineItemId, inheritParentItem, blockMaterial, craftEngineBlockId, overrideParentBlock, 1);
-        }
-
         public CarrierSpec {
             if (defaultItemAmount < 1) {
                 defaultItemAmount = 1;
@@ -89,10 +77,6 @@ public record ChestProfile(
             ItemMatcher depositWhitelist,
             ItemMatcher depositBlacklist
     ) {
-        public StorageSpec(int defaultSize, int defaultPages, BigInteger maxAmount) {
-            this(defaultSize, defaultPages, maxAmount, false, -1L, false, false, ItemMatcher.EMPTY, ItemMatcher.EMPTY);
-        }
-
         public StorageSpec {
             if (depositWhitelist == null) {
                 depositWhitelist = ItemMatcher.EMPTY;
@@ -115,18 +99,6 @@ public record ChestProfile(
             int maxItemsPerCycle,
             int minItemAgeTicks
     ) {
-        public SuctionSpec(
-                boolean enabled,
-                boolean chunk,
-                int rangeX,
-                int rangeY,
-                int rangeZ,
-                ItemMatcher whitelist,
-                ItemMatcher blacklist
-        ) {
-            this(enabled, chunk, rangeX, rangeY, rangeZ, whitelist, blacklist, 0, 0, 0);
-        }
-
         public SuctionSpec {
             if (whitelist == null) {
                 whitelist = ItemMatcher.EMPTY;
@@ -156,20 +128,6 @@ public record ChestProfile(
             double offlineMultiplier,
             @Nullable String command
     ) {
-        public SellSpec(
-                boolean enabled,
-                double multiplier,
-                String depositMethod,
-                ItemMatcher whitelist,
-                ItemMatcher blacklist,
-                boolean skipNamedItems,
-                boolean skipEnchantedItems,
-                boolean skipLoreItems,
-                boolean skipCustomItems
-        ) {
-            this(enabled, multiplier, depositMethod, whitelist, blacklist, skipNamedItems, skipEnchantedItems, skipLoreItems, skipCustomItems, 0, false, 1.0, null);
-        }
-
         public SellSpec {
             if (depositMethod == null || depositMethod.isBlank()) {
                 depositMethod = "DEFAULT";
@@ -204,22 +162,6 @@ public record ChestProfile(
         public static final InteractionSpec DEFAULT = new InteractionSpec(
                 false, true, true, true, true, null, null, null, null, null
         );
-
-        public InteractionSpec(boolean autoCollect, boolean hasSignal, boolean allowInput, boolean allowOutput) {
-            this(autoCollect, hasSignal, allowInput, allowOutput, true, null, null, null, null, null);
-        }
-
-        public InteractionSpec(
-                boolean autoCollect,
-                boolean hasSignal,
-                boolean allowInput,
-                boolean allowOutput,
-                boolean linkable,
-                @Nullable String placePermission,
-                @Nullable String openPermission
-        ) {
-            this(autoCollect, hasSignal, allowInput, allowOutput, linkable, placePermission, openPermission, null, null, null);
-        }
 
         public InteractionSpec {
             placePermission = (placePermission != null && !placePermission.isBlank()) ? placePermission.trim() : null;
@@ -294,18 +236,6 @@ public record ChestProfile(
             StorageUnitGuiSpec gui,
             NavigationBarSpec navigationBar
     ) {
-        public VisualSpec(
-                String titleMiniMessage,
-                Component titleComponent,
-                boolean overrideParentParticles,
-                List<ParticleSpec> idleParticles,
-                List<ParticleSpec> openParticles,
-                HologramSpec hologram,
-                StorageUnitGuiSpec gui
-        ) {
-            this(titleMiniMessage, titleComponent, overrideParentParticles, idleParticles, openParticles, hologram, gui, NavigationBarSpec.DISABLED);
-        }
-
         public VisualSpec {
             if (gui == null) gui = StorageUnitGuiSpec.DEFAULT;
             if (navigationBar == null) navigationBar = NavigationBarSpec.DISABLED;

@@ -205,7 +205,19 @@ public final class ChestProfileParser {
                 null,
                 Map.of(),
                 null,
-                null
+                null,
+                null,
+                null,
+                null,
+                false,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
         );
         ItemStack template = itemFactory.build(parsedItem.vanillaMaterial(), itemSpec);
 
@@ -321,7 +333,10 @@ public final class ChestProfileParser {
         }
 
         if (type == ChestType.LINKED_CHEST) {
-            return new ChestProfile.StorageSpec(54, 1, BigInteger.valueOf(-1));
+            return new ChestProfile.StorageSpec(
+                    54, 1, BigInteger.valueOf(-1), false, -1L, false, false,
+                    ItemMatcher.EMPTY, ItemMatcher.EMPTY
+            );
         }
 
         int rows = storage.getInt("rows", 3, 1, 6);

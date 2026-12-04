@@ -23,10 +23,6 @@ public class SellChestEvent extends Event implements Cancellable {
     private int consumedAmount;
     private boolean cancelled;
 
-    public SellChestEvent(AetherChest chest, ItemStack itemStack, BigDecimal basePrice, double multiplier) {
-        this(chest, itemStack, basePrice, multiplier, itemStack.getAmount());
-    }
-
     public SellChestEvent(
             AetherChest chest,
             ItemStack itemStack,

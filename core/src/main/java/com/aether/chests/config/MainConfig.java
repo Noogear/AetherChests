@@ -65,20 +65,6 @@ public record MainConfig(
         SoundSettings sounds
 ) {
 
-    public MainConfig(
-            String locale,
-            CommandSettings commands,
-            DatabaseConfig database,
-            GeneralSettings settings,
-            PlacementLimitSettings limits,
-            HooksSettings hooks,
-            CraftEngineSettings craftengine,
-            HologramSettings hologram,
-            LinkedChestSettings linkedChest
-    ) {
-        this(locale, commands, database, settings, limits, hooks, craftengine, hologram, linkedChest, NumberFormatConfig.DEFAULT, SoundSettings.DEFAULT);
-    }
-
     public MainConfig {
         if (locale == null || locale.isBlank()) { locale = "zh_CN"; }
         if (commands == null) { commands = CommandSettings.DEFAULT; }
@@ -353,35 +339,6 @@ public record MainConfig(
                 ParticleSpec.simple("CLOUD", 2, 0.05, 0.01), 0.0, 10, false
         );
 
-        public GeneralSettings(
-                int maxPickupDelay,
-                int maxStacksOnDrop,
-                int explodeDropChance,
-                boolean compactNumberFormat,
-                int suctionIntervalTicks,
-                int sellIntervalTicks,
-                int particleIntervalTicks,
-                String sellCommand,
-                long sellNotifyIntervalTicks,
-                StackerProviderType stackerProvider,
-                boolean detailedSellNotifier,
-                boolean allowAdjacentSpecialChests,
-                int maxRawStacksPerTick,
-                boolean explodeProof,
-                boolean entityChangeProof,
-                boolean fireProof,
-                boolean creativeDropsContents,
-                boolean autoRemoveOrphans
-        ) {
-            this(
-                    maxPickupDelay, maxStacksOnDrop, explodeDropChance, compactNumberFormat,
-                    suctionIntervalTicks, sellIntervalTicks, particleIntervalTicks,
-                    sellCommand, sellNotifyIntervalTicks, stackerProvider, detailedSellNotifier, allowAdjacentSpecialChests,
-                    maxRawStacksPerTick, explodeProof, entityChangeProof, fireProof, creativeDropsContents, autoRemoveOrphans,
-                    DEFAULT.suctionParticle(), DEFAULT.minSellNotifyAmount(), DEFAULT.maxSellNotifyLines(), DEFAULT.requireSneakBreakNonEmptyStorage()
-            );
-        }
-
         public GeneralSettings {
             if (sellCommand == null) {
                 sellCommand = "";
@@ -488,10 +445,6 @@ public record MainConfig(
                 null
         );
 
-        public BoundItemTemplate(String name, List<String> lore, boolean glow) {
-            this(name, lore, glow, null, null, null);
-        }
-
         public BoundItemTemplate {
             if (name == null) {
                 name = DEFAULT.name();
@@ -556,22 +509,6 @@ public record MainConfig(
                 LinkedChestBreakAction.INVALIDATE, true, true, true, 0, 0, true, true, BoundItemTemplate.DEFAULT,
                 BindTrigger.LEFT_CLICK, BindTrigger.NONE, true
         );
-
-        public LinkedChestSettings(
-                LinkedChestBreakAction onParentBreak,
-                boolean ownerOnlyBind,
-                boolean requireParentContainerPermission,
-                boolean ownerOnlyPlace,
-                int maxChildrenPerParent,
-                int maxDistance,
-                boolean allowCrossWorld,
-                boolean dropOnDestroy,
-                BoundItemTemplate boundItem
-        ) {
-            this(onParentBreak, ownerOnlyBind, requireParentContainerPermission, ownerOnlyPlace,
-                    maxChildrenPerParent, maxDistance, allowCrossWorld, dropOnDestroy, boundItem,
-                    BindTrigger.LEFT_CLICK, BindTrigger.NONE, true);
-        }
 
         public LinkedChestSettings {
             if (onParentBreak == null) {

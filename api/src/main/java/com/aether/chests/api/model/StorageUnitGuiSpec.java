@@ -15,10 +15,6 @@ public record StorageUnitGuiSpec(
         FilledDisplaySpec filledDisplayItem,
         Map<Integer, QuickButtonSpec> quickButtons
 ) {
-    public StorageUnitGuiSpec(EmptyDisplaySpec emptyDisplayItem, FilledDisplaySpec filledDisplayItem) {
-        this(emptyDisplayItem, filledDisplayItem, Map.of());
-    }
-
     public enum ButtonAction {
         NONE,
         DEPOSIT_ALL,
@@ -42,7 +38,8 @@ public record StorageUnitGuiSpec(
             null,
             null,
             null,
-            List.of()
+            List.of(),
+            null
     );
 
     public static final FilledDisplaySpec DEFAULT_FILLED = new FilledDisplaySpec(
@@ -61,7 +58,7 @@ public record StorageUnitGuiSpec(
             )
     );
 
-    public static final StorageUnitGuiSpec DEFAULT = new StorageUnitGuiSpec(DEFAULT_EMPTY, DEFAULT_FILLED);
+    public static final StorageUnitGuiSpec DEFAULT = new StorageUnitGuiSpec(DEFAULT_EMPTY, DEFAULT_FILLED, Map.of());
 
     public StorageUnitGuiSpec {
         if (emptyDisplayItem == null) emptyDisplayItem = DEFAULT_EMPTY;
@@ -82,21 +79,6 @@ public record StorageUnitGuiSpec(
             List<String> itemFlags,
             @Nullable String craftEngineId
     ) {
-        public EmptyDisplaySpec(
-                Material material,
-                String name,
-                List<String> lore,
-                boolean glow,
-                boolean hideTooltip,
-                @Nullable String itemModel,
-                @Nullable Integer customModelData,
-                @Nullable String head,
-                @Nullable String color,
-                List<String> itemFlags
-        ) {
-            this(material, name, lore, glow, hideTooltip, itemModel, customModelData, head, color, itemFlags, null);
-        }
-
         public EmptyDisplaySpec {
             if (material == null) material = Material.BLACK_STAINED_GLASS_PANE;
             if (name == null) name = DEFAULT_EMPTY.name();
