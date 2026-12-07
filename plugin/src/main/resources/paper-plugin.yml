@@ -34,10 +34,6 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
-    PlaceholderAPI:
-      load: BEFORE
-      required: false
-      join-classpath: true
     ItemsAdder:
       load: BEFORE
       required: false

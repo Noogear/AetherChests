@@ -11,16 +11,17 @@ import com.aether.chests.api.sell.EconomyDepositProvider;
 import com.aether.chests.api.sell.PriceProvider;
 import com.aether.item.CustomBlockRegistry;
 import com.aether.item.CustomItemRegistry;
-import com.aether.item.GuiItems;
 import com.aether.command.bridge.AetherCommandBridge;
 import com.aether.command.spi.CommandMessages;
 import com.aether.config.core.AetherDataLayout;
 import com.aether.config.core.ConfigManager;
 import com.aether.config.paper.MessageBundle;
 import com.aether.config.paper.PaperDiagnostics;
-import com.aether.text.placeholder.ExternalPlaceholderBackend;
 import com.aether.hook.DeferredPluginHook;
-import com.aether.hook.placeholder.ModularPlaceholderBridge;
+import com.aether.hook.placeholder.AetherPlaceholders;
+import com.aether.text.placeholder.registry.CachePolicy;
+import com.aether.text.placeholder.registry.CompiledExpansion;
+import com.aether.text.placeholder.registry.PlaceholderPolicy;
 import com.aether.hook.stacker.RoseStackerBridge;
 import com.aether.protection.ProtectionService;
 import com.aether.runtime.scheduler.AetherScheduler;
@@ -44,7 +45,6 @@ import com.aether.chests.storage.DatabaseService;
 import com.aether.common.metrics.SlidingWindowCounter;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -108,8 +108,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     private com.aether.protection.RegionQuotaService regionQuotaService;
     private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
     private HologramService hologramService;
-    private ModularPlaceholderBridge placeholderBridge;
-    private volatile @Nullable AutoCloseable placeholderHandle;
+    private CompiledExpansion placeholders;
 
     private volatile ChestCarrierBridge carrierBridge = ChestCarrierBridge.NOOP;
     private volatile StackerProvider stackerProvider = DEFAULT_STACKER;
@@ -166,7 +165,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.regionQuotaService = new com.aether.protection.RegionQuotaService();
         this.hologramService = new HologramService(this);
         this.particleService = new ParticleService(this.hologramService);
-        this.placeholderBridge = createPlaceholderBridge();
+        this.placeholders = registerPlaceholders();
         this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(this);
         this.unifiedPermissions.onPermissionRecalculate(pid -> {
             chestManager.invalidatePlayerLimitCache(pid);
@@ -287,24 +286,10 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (protectionService != null) {
             protectionService.configure(pluginConfig.protection());
         }
-        ExternalPlaceholderBackend extBackend = hooks.parseExternalPlaceholders()
-                ? ModularPlaceholderBridge.attachExternalEngine(this)
-                : null;
-        if (messageService != null) {
-            messageService.setExternalPlaceholderBackend(extBackend);
-        }
-        GuiItems.setExternalPlaceholderBackend(this, extBackend);
-        if (!hooks.parseExternalPlaceholders()) {
-            ModularPlaceholderBridge.detachExternalEngine(this);
-        }
-
-        if (hooks.placeholderApiEnabled()) {
-            if (placeholderHandle == null && placeholderBridge != null) {
-                placeholderHandle = placeholderBridge.attachToPlugin(this);
-            }
-        } else {
-            closePlaceholderHandle();
-        }
+        if (placeholders != null) placeholders.setExportToPapi(hooks.placeholderApiEnabled());
+        var policy = hooks.parseExternalPlaceholders() ? PlaceholderPolicy.ALL : PlaceholderPolicy.LOCAL_ONLY;
+        AetherPlaceholders.setPolicy(this, policy);
+        if (messageService != null) messageService.setPlaceholderPolicy(policy);
     }
 
     public void invalidateRuntimeCaches() {
@@ -320,101 +305,59 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (autoSellService != null) {
             autoSellService.invalidateLimitCache();
         }
-        if (placeholderBridge != null) {
-            placeholderBridge.invalidateGlobal(null);
+        if (placeholders != null) {
+            placeholders.invalidateTag(null);
         }
     }
 
     public void invalidatePlayerPlaceholders(@Nullable UUID playerId) {
-        if (placeholderBridge != null && playerId != null) {
-            placeholderBridge.invalidatePlayer(playerId, null);
+        if (placeholders != null && playerId != null) {
+            placeholders.invalidatePlayer(playerId, null);
         }
     }
 
-    private ModularPlaceholderBridge createPlaceholderBridge() {
-        ModularPlaceholderBridge bridge = new ModularPlaceholderBridge(
-                "aetherchests", "AetherChests", getPluginMeta().getVersion());
-        bridge.setRootResolver(this::resolvePlaceholder);
-        bridge.setOutboundCacheTtlMs(3_000L);
-        bridge.registerPlaceholderDocs(java.util.List.of(
-                "%aetherchests_active_chests%",
-                "%aetherchests_total_count%",
-                "%aetherchests_count_<profile>%",
-                "%aetherchests_limit%",
-                "%aetherchests_limit_formatted%",
-                "%aetherchests_remaining_limit%",
-                "%aetherchests_island_count%",
-                "%aetherchests_island_limit%",
-                "%aetherchests_paused_count%",
-                "%aetherchests_recent_sales%",
-                "%aetherchests_recent_items%"
-        ));
-        return bridge;
+    private CompiledExpansion registerPlaceholders() {
+        var expansion = AetherPlaceholders.register(this, "aetherchests", pluginConfig.hooks().placeholderApiEnabled());
+        var cached = CachePolicy.player(3_000);
+        expansion.module("", "core")
+                .global("active_chests", CachePolicy.none(), c -> String.valueOf(chestManager.getActiveChestCount()))
+                .player("total_count", CachePolicy.none(),
+                        c -> c.player() == null ? "" : String.valueOf(chestManager.countPlayerTotalChests(c.player().getUniqueId())))
+                .pattern("count_{profile}", CachePolicy.none(), (c, args) -> c.player() == null ? ""
+                        : String.valueOf(chestManager.countPlayerProfileChests(c.player().getUniqueId(), args.stringAt(0))))
+                .player("island_count", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    Player online = c.onlinePlayer();
+                    if (!com.aether.text.placeholder.registry.PlaceholderContext.ownsRegion(online)) return "0";
+                    var region = chestManager.resolveRegion(online.getLocation());
+                    return region == null ? "0" : String.valueOf(chestManager.countChestsInRegion(region));
+                })
+                .player("island_limit", CachePolicy.none(), c -> {
+                    if (c.player() == null) return "";
+                    Player online = c.onlinePlayer();
+                    if (!com.aether.text.placeholder.registry.PlaceholderContext.ownsRegion(online)) return "0";
+                    int cap = chestManager.resolveEffectiveRegionLimit(chestManager.resolveRegion(online.getLocation()), true);
+                    return cap <= 0 ? "∞" : String.valueOf(cap);
+                })
+                .player("paused_count", cached, c -> String.valueOf(autoSellService == null ? 0 : c.player() == null
+                        ? autoSellService.pausedCount() : autoSellService.pausedCountForOwner(c.player().getUniqueId())))
+                .player("limit", cached, c -> playerLimit(c, "0", false))
+                .player("limit_formatted", cached, c -> playerLimit(c, "∞", false))
+                .player("remaining_limit", cached, c -> playerLimit(c, "∞", true))
+                .player("recent_sales", cached, c -> c.player() == null ? "" : pluginConfig.formatCurrency(
+                        SlidingWindowCounter.fromScaledValue(queryOwnerRecentSales(c.player().getUniqueId())[0])))
+                .player("recent_items", cached, c -> c.player() == null ? "" : pluginConfig.formatCompactAmount(
+                        BigInteger.valueOf(queryOwnerRecentSales(c.player().getUniqueId())[1])))
+                .register();
+        return expansion;
     }
 
-    private @Nullable String resolvePlaceholder(@Nullable OfflinePlayer player, String key) {
-        if (key == null || key.isEmpty() || chestManager == null || pluginConfig == null) {
-            return null;
-        }
-        if ("active_chests".equals(key)) {
-            return String.valueOf(chestManager.getActiveChestCount());
-        }
-        if ("paused_count".equals(key) && player == null) {
-            return String.valueOf(autoSellService != null ? autoSellService.pausedCount() : 0);
-        }
-        if (player == null) {
-            return "";
-        }
-        UUID uuid = player.getUniqueId();
-        if (key.startsWith("count_")) {
-            String profileId = key.substring("count_".length());
-            return String.valueOf(chestManager.countPlayerProfileChests(uuid, profileId));
-        }
-        return switch (key) {
-            case "total_count" -> String.valueOf(chestManager.countPlayerTotalChests(uuid));
-            case "island_count" -> {
-                Player online = player.getPlayer();
-                if (online == null) yield "0";
-                var region = chestManager.resolveRegion(online.getLocation());
-                yield region == null ? "0" : String.valueOf(chestManager.countChestsInRegion(region));
-            }
-            case "island_limit" -> {
-                Player online = player.getPlayer();
-                if (online == null) yield "0";
-                var region = chestManager.resolveRegion(online.getLocation());
-                int cap = chestManager.resolveEffectiveRegionLimit(region, true);
-                yield cap <= 0 ? "∞" : String.valueOf(cap);
-            }
-            case "paused_count" -> String.valueOf(autoSellService != null ? autoSellService.pausedCountForOwner(uuid) : 0);
-            case "limit" -> {
-                Player online = player.getPlayer();
-                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
-                yield limit <= 0 || limit == Integer.MAX_VALUE ? "0" : String.valueOf(limit);
-            }
-            case "limit_formatted" -> {
-                Player online = player.getPlayer();
-                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
-                yield limit <= 0 || limit == Integer.MAX_VALUE ? "∞" : String.valueOf(limit);
-            }
-            case "remaining_limit" -> {
-                Player online = player.getPlayer();
-                int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
-                if (limit <= 0 || limit == Integer.MAX_VALUE) {
-                    yield "∞";
-                }
-                int used = chestManager.countPlayerTotalChests(uuid);
-                yield String.valueOf(Math.max(0, limit - used));
-            }
-            case "recent_sales" -> {
-                long[] totals = queryOwnerRecentSales(uuid);
-                yield pluginConfig.formatCurrency(SlidingWindowCounter.fromScaledValue(totals[0]));
-            }
-            case "recent_items" -> {
-                long[] totals = queryOwnerRecentSales(uuid);
-                yield pluginConfig.formatCompactAmount(BigInteger.valueOf(totals[1]));
-            }
-            default -> null;
-        };
+    private String playerLimit(com.aether.text.placeholder.registry.PlaceholderContext context, String unlimited, boolean remaining) {
+        if (context.player() == null) return "";
+        Player online = context.onlinePlayer();
+        int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
+        if (limit <= 0 || limit == Integer.MAX_VALUE) return unlimited;
+        return String.valueOf(remaining ? Math.max(0, limit - chestManager.countPlayerTotalChests(context.player().getUniqueId())) : limit);
     }
 
     private long[] queryOwnerRecentSales(UUID ownerId) {
@@ -433,17 +376,6 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         return new long[]{totalScaled, totalItems};
     }
 
-    private synchronized void closePlaceholderHandle() {
-        AutoCloseable handle = placeholderHandle;
-        placeholderHandle = null;
-        if (handle != null) {
-            try {
-                handle.close();
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
     @Override
     public void onDisable() {
         if (customContent != null) {
@@ -460,12 +392,6 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             }
             unifiedPermissions = null;
         }
-        closePlaceholderHandle();
-        GuiItems.setExternalPlaceholderBackend(this, null);
-        if (messageService != null) {
-            messageService.setExternalPlaceholderBackend(null);
-        }
-        ModularPlaceholderBridge.detachExternalEngine(this);
         AetherChestsAPI.unregisterProvider();
         DeferredPluginHook.detachAll(this);
         sellNotifierService.stop();

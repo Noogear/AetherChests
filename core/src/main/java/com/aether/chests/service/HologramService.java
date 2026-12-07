@@ -671,8 +671,7 @@ public final class HologramService {
         }
 
         private @Nullable ExternalPlaceholderBackend activeExternalBackend() {
-            if (!spec.externalPlaceholders() || service.plugin == null
-                    || !service.plugin.getPluginConfig().hooks().parseExternalPlaceholders()) {
+            if (!spec.externalPlaceholders() || service.plugin == null) {
                 return null;
             }
             ExternalPlaceholderBackend backend = service.plugin.getMessageService().externalPlaceholderBackend();
