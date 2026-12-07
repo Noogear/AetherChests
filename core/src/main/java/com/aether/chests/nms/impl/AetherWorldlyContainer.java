@@ -95,12 +95,12 @@ public final class AetherWorldlyContainer implements WorldlyContainer {
 
     @Override
     public ItemStack getItem(int slot) {
-        return (ItemStack) chest.getNativeItem(slot);
+        return chest.getNativeItem(slot);
     }
 
     @Override
     public ItemStack removeItem(int slot, int amount) {
-        ItemStack removed = (ItemStack) chest.removeNativeItem(slot, amount);
+        ItemStack removed = chest.removeNativeItem(slot, amount);
         if (!removed.isEmpty()) {
             setChanged();
         }
@@ -109,7 +109,7 @@ public final class AetherWorldlyContainer implements WorldlyContainer {
 
     @Override
     public ItemStack removeItemNoUpdate(int slot) {
-        return (ItemStack) chest.removeNativeItemNoUpdate(slot);
+        return chest.removeNativeItemNoUpdate(slot);
     }
 
     @Override
@@ -135,10 +135,9 @@ public final class AetherWorldlyContainer implements WorldlyContainer {
         return !chest.isRemoved() && validityCheck.getAsBoolean();
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public List<ItemStack> getContents() {
-        return (List<ItemStack>) chest.getNativeAllItemsView();
+        return chest.getNativeAllItemsView();
     }
 
     @Override

@@ -1,13 +1,14 @@
 package com.aether.chests.platform;
 
+import net.minecraft.world.item.Item;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.math.BigInteger;
 
 /**
- * Opaque zero-copy handle wrapping a native immutable single-item template without exposing
- * {@code net.minecraft.world.item.ItemStack} to core modules.
+ * Immutable 1-count Mojang {@link net.minecraft.world.item.ItemStack} template handle
+ * providing identity hashing and zero-copy matching.
  */
 public interface NativeItemTemplate {
 
@@ -16,23 +17,23 @@ public interface NativeItemTemplate {
     int maxStackSize();
 
     /**
-     * Returns the underlying native item singleton (used for identity-based {@code Reference2ObjectOpenHashMap} indexing).
+     * Returns the underlying native {@link Item} singleton (used for identity-based {@code Reference2ObjectOpenHashMap} indexing).
      */
-    @Nullable Object itemIdentity();
+    @Nullable Item itemIdentity();
 
     /**
-     * Returns the raw wrapped native stack instance (1-count immutable template).
+     * Returns the wrapped native stack instance (1-count immutable template).
      */
-    Object nativeStack();
+    net.minecraft.world.item.ItemStack nativeStack();
 
-    boolean matchesNativeStack(@Nullable Object candidateNativeStack);
+    boolean matchesNativeStack(@Nullable net.minecraft.world.item.ItemStack candidateNativeStack);
 
-    Object copyWithCount(int count);
+    net.minecraft.world.item.ItemStack copyWithCount(int count);
 
     /**
      * Copies this template capped to its natural max stack size for virtual hopper pull inspection.
      */
-    Object copyCappedToMaxStack(BigInteger availableAmount);
+    net.minecraft.world.item.ItemStack copyCappedToMaxStack(BigInteger availableAmount);
 
     ItemStack toBukkitCopy();
 }

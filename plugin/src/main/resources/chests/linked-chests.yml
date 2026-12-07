@@ -1,34 +1,41 @@
-# 链接箱模板 (LINKED_CHEST)
+# ==============================================================================
+# 链接箱模板 (type: LINKED_CHEST)
+# 说明：链接箱本身不单独配置 storage / suction / sell，放置后自动共享并继承所绑定父箱的存储、吸取与售卖功能
+#       全局链接规则（父箱破坏处理、距离/跨世界限制、绑定/解绑按键、已绑定手持物品外观等）请在 config.yml 的 linked-chest 节点配置
 # 标题占位符 (visuals.title): {page}, {pages}, {parent_name}, {owner}, {parent_owner}, {placer}
 #                            (父箱为 STORAGE_UNIT 时还可用 {item_name}, {amount_exact}, {amount_formatted}, {max_amount})
 # 全息占位符 (visuals.hologram): {parent_name}, {owner}, {parent_owner}, {placer}, {total_items},
 #                               {occupied_slots}, {sales_window}, {sales_exact}, {sales_items},
-#                               {sales_window_minutes} (父箱为存储单元时同上可用存储单元占位符)
+#                               {sales_window_minutes}, {status} (父箱为存储单元时同上可用存储单元占位符)
+# ==============================================================================
 
 chests:
   linked_chest:
     type: LINKED_CHEST
     carrier:
       item:
-        # 手持物品材质 (支持原生材质或 'craftengine:命名空间:物品ID')
+        # 手持物品材质（支持原版材质或 'craftengine:命名空间:物品ID'）
         material: CHEST
         # material: 'craftengine:my_pack:linked_chest_item'
         # true = 绑定父箱后手持外形跟随父箱；false = 保持链接箱自身外形
         inherit-parent: false
         name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<gray>未链接</gray>)"
+        # 提示：若在 config.yml 中修改了 linked-chest.bind-trigger，请同步调整下方按键引导文案
         lore:
           - "<gray>未绑定状态下无法直接放置"
           - "<green>手持左键点击已放置的父箱即可绑定"
           - "<gray>放置后与父箱共享存储与功能"
       block:
         # true = 用下方 material 覆盖父箱方块外观；false = 继承父箱方块外观
+        # 注意：若省略 override-parent，只要本节配置了 material 即隐式视为 true，否则为 false
         override-parent: false
         # material: BARREL
         # material: 'craftengine:my_pack:linked_chest_block'
     visuals:
       title: "<gradient:#a855f7:#ec4899>链接箱</gradient>"
       particles:
-        # true = 覆盖父箱粒子 (留空则关闭粒子)；false = 继承父箱粒子
+        # true = 覆盖父箱粒子（idle/open 留空则关闭粒子）；false = 继承父箱粒子
+        # 注意：若省略 override-parent，只要本节配置了 idle 或 open 即隐式视为 true，否则为 false
         override-parent: false
         # idle:
         #   - type: PORTAL
@@ -36,7 +43,10 @@ chests:
         #     offset: 0.4
         # open: []
       hologram:
-        # true = 用下方配置覆盖父箱全息；false = 继承父箱全息 (失效时仍显示 invalidated-lines)
+        # enabled 控制链接箱自身全息（含失效提示）开关
+        # override-parent：true = 用下方 lines 覆盖父箱全息；false = 正常链接时继承父箱全息
+        # 注意：1) 若省略 override-parent，只要配置了 enabled 或 lines 即隐式视为 true
+        #       2) 当 override-parent 为 false 时，下方 offset/billboard/text-scale/background-color 等样式仍会用于渲染失效态的 invalidated-lines
         enabled: true
         override-parent: false
         offset:
@@ -55,6 +65,7 @@ chests:
         # lines:
         #   - '<gradient:#a855f7:#ec4899>链接箱</gradient>'
         #   - '<gray>链接至: <white>{parent_name}'
+        # 父箱被破坏且 config.yml 的 on-parent-break 为 INVALIDATE 时显示的失效提示文字
         invalidated-lines:
           - "<red>链接已失效</red>"
           - "<gray>关联父箱已被拆除"

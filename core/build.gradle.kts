@@ -1,14 +1,21 @@
+import io.papermc.paperweight.userdev.ReobfArtifactConfiguration
+
 plugins {
     `java-library`
+    id("io.papermc.paperweight.userdev")
 }
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
+        languageVersion.set(JavaLanguageVersion.of(25))
     }
 }
 
+paperweight.reobfArtifactConfiguration = ReobfArtifactConfiguration.MOJANG_PRODUCTION
+tasks.named("reobfJar") { enabled = false }
+
 dependencies {
+    paperweight.paperDevBundle(libs.versions.paper.get())
     api(project(":api"))
     api(platform(libs.aether.bom))
     api(libs.aether.runtime)
@@ -24,7 +31,8 @@ dependencies {
     implementation(libs.aether.hook)
     implementation(libs.aether.protection)
 
-    compileOnly(libs.paper.api)
+    compileOnly(libs.aether.economy)
+    testImplementation(libs.aether.economy)
     compileOnly("net.momirealms:craft-engine-core:26.10") {
         isTransitive = false
     }
@@ -32,9 +40,11 @@ dependencies {
         isTransitive = false
     }
     compileOnly(libs.packetevents.spigot)
+    compileOnly(libs.caffeine)
 
     testImplementation(libs.paper.api)
-    testImplementation("org.mockito:mockito-core:5.14.2")
+    testImplementation(libs.caffeine)
+    testImplementation("org.mockito:mockito-core:5.23.0")
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -53,6 +63,6 @@ tasks.named<Test>("test") {
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.release.set(21)
-    options.compilerArgs.add("-parameters")
+    options.release.set(25)
+    options.compilerArgs.addAll(listOf("-parameters", "-Xlint:unchecked", "-Xlint:deprecation"))
 }

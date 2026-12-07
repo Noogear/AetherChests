@@ -1,8 +1,10 @@
 package com.aether.chests.config;
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.config.paper.MessageBundle;
 import com.aether.item.CustomItemRegistry;
 import com.aether.item.GuiItemSpec;
+import com.aether.item.ItemCodecs;
 import com.aether.item.GuiItems;
 
 import com.aether.config.diagnostic.DiagnosticCategory;
@@ -181,45 +183,9 @@ public final class ChestProfileParser {
         boolean inheritParentItem = chestType == ChestType.LINKED_CHEST && item.getBoolean("inherit-parent", false);
         int defaultItemAmount = item.getInt("amount", 1, 1, 65536);
 
-        String itemName = item.getString("name", "<aqua>" + id);
-        List<String> itemLore = item.getStringList("lore");
-        boolean glow = item.getBoolean("glow", false);
-        boolean hideTooltip = item.getBoolean("hide-tooltip", false);
-        String itemModel = item.getString("item-model", null);
-        Integer customModelData = item.has("custom-model-data") ? item.getInt("custom-model-data", 0) : null;
-        String head = item.getString("head", null);
-        String color = item.getString("color", null);
-        List<String> itemFlags = item.getStringList("item-flags");
+        GuiItemSpec itemSpec = ItemCodecs.parseGuiItemSpec(item,
+                parsedItem.vanillaMaterial().name(), "<aqua>" + id, List.of());
 
-        GuiItemSpec itemSpec = new GuiItemSpec(
-                parsedItem.vanillaMaterial().name(),
-                1,
-                itemName != null ? itemName : "<aqua>" + id,
-                itemLore,
-                glow,
-                hideTooltip,
-                itemModel,
-                customModelData,
-                head,
-                color,
-                itemFlags,
-                null,
-                Map.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                false,
-                null,
-                null,
-                null,
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()
-        );
         ItemStack template = itemFactory.build(parsedItem.vanillaMaterial(), itemSpec);
 
         // Placed block appearance definition (vanilla container material or 'craftengine:<namespace:id>').
@@ -588,7 +554,7 @@ public final class ChestProfileParser {
         if (!sec.has(key)) {
             return fallback;
         }
-        Material mat = Material.matchMaterial(sec.getString(key, fallback.name()));
+        Material mat = PaperMaterials.find(sec.getString(key, fallback.name()));
         if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
             sec.diagnostics().warn(
                     DiagnosticCategory.VALIDATION,
@@ -843,23 +809,13 @@ public final class ChestProfileParser {
         }
         gui.warnUnknownKeys(STORAGE_GUI_KEYS);
 
-        StorageUnitGuiSpec.EmptyDisplaySpec emptySpec = StorageUnitGuiSpec.DEFAULT_EMPTY;
+        GuiItemSpec emptySpec = StorageUnitGuiSpec.DEFAULT_EMPTY;
         if (gui.has("empty-display-item")) {
             ConfigSection empty = gui.section("empty-display-item");
             empty.warnUnknownKeys(EMPTY_GUI_ITEM_KEYS);
             String matSpec = parseFlexibleItemMaterial(empty, StorageUnitGuiSpec.DEFAULT_EMPTY.material());
-            String eName = empty.getString("name", StorageUnitGuiSpec.DEFAULT_EMPTY.name());
-            List<String> eLore = empty.has("lore") ? empty.getStringList("lore") : StorageUnitGuiSpec.DEFAULT_EMPTY.lore();
-            boolean eGlow = empty.getBoolean("glow", false);
-            boolean eHide = empty.getBoolean("hide-tooltip", false);
-            String eModel = empty.getString("item-model", null);
-            Integer eCmd = empty.has("custom-model-data") ? empty.getInt("custom-model-data", 0) : null;
-            String eHead = empty.getString("head", null);
-            String eColor = empty.getString("color", null);
-            List<String> eFlags = empty.getStringList("item-flags");
-            emptySpec = new StorageUnitGuiSpec.EmptyDisplaySpec(
-                    matSpec, eName, eLore, eGlow, eHide, eModel, eCmd, eHead, eColor, eFlags
-            );
+            emptySpec = ItemCodecs.parseGuiItemSpec(empty,
+                    matSpec, StorageUnitGuiSpec.DEFAULT_EMPTY.name(), StorageUnitGuiSpec.DEFAULT_EMPTY.lore());
         }
 
         StorageUnitGuiSpec.FilledDisplaySpec filledSpec = StorageUnitGuiSpec.DEFAULT_FILLED;
@@ -907,16 +863,7 @@ public final class ChestProfileParser {
                 quickButtons.put(slot, new StorageUnitGuiSpec.QuickButtonSpec(
                         slot,
                         action != null ? action : StorageUnitGuiSpec.ButtonAction.NONE,
-                        btnMatSpec,
-                        btn.getString("name", ""),
-                        btn.getStringList("lore"),
-                        btn.getBoolean("glow", false),
-                        btn.getBoolean("hide-tooltip", false),
-                        btn.getString("item-model", null),
-                        btn.has("custom-model-data") ? btn.getInt("custom-model-data", 0) : null,
-                        btn.getString("head", null),
-                        btn.getString("color", null),
-                        btn.getStringList("item-flags")
+                        ItemCodecs.parseGuiItemSpec(btn, btnMatSpec, "", List.of())
                 ));
             }
         }
@@ -947,7 +894,7 @@ public final class ChestProfileParser {
             }
             return trimmed;
         }
-        Material mat = Material.matchMaterial(trimmed);
+        Material mat = PaperMaterials.find(trimmed);
         if (mat == null || (Bukkit.getServer() != null && !mat.isItem())) {
             section.diagnostics().warn(
                     DiagnosticCategory.VALIDATION,

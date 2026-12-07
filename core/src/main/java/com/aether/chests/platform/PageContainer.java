@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Virtual lock-free page container abstraction implemented by the versioned NMS module.
+ * Virtual lock-free page container abstraction backed by Mojang {@link net.minecraft.world.item.ItemStack}.
  */
 public interface PageContainer {
 
@@ -39,7 +39,7 @@ public interface PageContainer {
 
     boolean hasOnlyFullOrMaxStacks();
 
-    int tryInsertNativeStack(Object nativeTemplateStack, int requestedAmount);
+    int tryInsertNativeStack(net.minecraft.world.item.ItemStack nativeTemplateStack, int requestedAmount);
 
     boolean consumeSlotIfMatching(int slot, ItemStack expectedTemplate, int amountToConsume);
 
@@ -61,11 +61,11 @@ public interface PageContainer {
 
     double computeComparatorFillSum();
 
-    Object getNativeSlotVolatile(int slot);
+    net.minecraft.world.item.ItemStack getNativeSlotVolatile(int slot);
 
-    void setNativeSlot(int slot, Object nativeStack);
+    void setNativeSlot(int slot, net.minecraft.world.item.ItemStack nativeStack);
 
-    Object removeNativeSlot(int slot, int amount);
+    net.minecraft.world.item.ItemStack removeNativeSlot(int slot, int amount);
 
-    Object removeNativeSlotNoUpdate(int slot);
+    net.minecraft.world.item.ItemStack removeNativeSlotNoUpdate(int slot);
 }

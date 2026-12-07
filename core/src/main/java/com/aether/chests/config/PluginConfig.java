@@ -23,6 +23,7 @@ import com.aether.config.yaml.YamlFormat;
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
+import com.aether.command.argument.Suggest;
 import com.aether.common.format.NumberFormatConfig;
 import com.aether.common.format.NumberFormatUtil;
 import com.aether.common.format.NumberFormatter;
@@ -37,6 +38,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -67,9 +69,10 @@ public final class PluginConfig {
 
     private record ProfileIndex(
             Map<String, ChestProfile> byId,
-            Map<String, ChestProfile> byCraftEngineBlock
+            Map<String, ChestProfile> byCraftEngineBlock,
+            List<Suggest.Item> profileSuggestions
     ) {
-        static final ProfileIndex EMPTY = new ProfileIndex(Map.of(), Map.of());
+        static final ProfileIndex EMPTY = new ProfileIndex(Map.of(), Map.of(), List.of());
     }
 
     private final ConfigManager configManager;
@@ -133,6 +136,7 @@ public final class PluginConfig {
                 .<ChestProfile>factory((id, section) ->
                         ChestProfileParser.parse(id, section, titleRenderer, itemFactory).orElse(null))
                 .rootKey("chests")
+                .supportInheritance()
                 .recursive()
                 .duplicatePolicy(DirectoryConfig.DuplicateKeyPolicy.ERROR_AND_SKIP)
                 .defaults(resourceProvider, DirectoryConfig.DefaultSeedPolicy.ONLY_WHEN_EMPTY, DEFAULT_CHEST_RESOURCES)
@@ -155,7 +159,8 @@ public final class PluginConfig {
                 .format(YamlFormat.create())
                 .codecs(AetherCodecs::registerDefaults)
                 .syncMode(SyncMode.PATCH_MISSING)
-                .unknownKeys(UnknownKeyPolicy.WARN)
+                .unknownKeys(UnknownKeyPolicy.ERROR)
+                .strictMode(true)
                 .interpolation(InterpolationMode.ENV_AND_SYS)
                 .build();
     }
@@ -260,7 +265,8 @@ public final class PluginConfig {
         }
         return new ProfileIndex(
                 Collections.unmodifiableMap(byId),
-                Collections.unmodifiableMap(byCeBlock)
+                Collections.unmodifiableMap(byCeBlock),
+                byId.values().stream().map(profile -> Suggest.item(profile.id(), profile.displayName())).toList()
         );
     }
 
@@ -378,6 +384,10 @@ public final class PluginConfig {
 
     public Collection<ChestProfile> allProfiles() {
         return profileIndex.byId().values();
+    }
+
+    public List<Suggest.Item> profileSuggestions() {
+        return profileIndex.profileSuggestions();
     }
 
     public ConfigDiagnostics lastDiagnostics() {

@@ -49,4 +49,12 @@ public interface AetherChest {
     void markDirty();
 
     boolean isRemoved();
+
+    long contentRevision();
+
+    boolean isOwnedBy(UUID playerId);
+
+    /// Returns the live storage target of a linked chest, or this chest for a local container.
+    @Nullable AetherChest resolveBackingChest();
+
 }

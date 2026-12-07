@@ -34,7 +34,7 @@ public interface AetherBlockEntityHandle extends BlockEntityHandle {
         AbstractAetherChest chest = handle.getChest();
         chest.prepareForMenuOpen();
         PageContainer page = chest.getPageContainer(0);
-        AbstractContainerMenu menu = PlatformBridgeImpl.createMenu(
+        AbstractContainerMenu menu = NativeChestPlatform.createMenu(
                 plugin,
                 containerId,
                 playerInventory,

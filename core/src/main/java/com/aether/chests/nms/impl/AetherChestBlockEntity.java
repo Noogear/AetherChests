@@ -34,7 +34,7 @@ import java.util.List;
 /**
  * Custom {@link ChestBlockEntity} injected into the chunk so vanilla hoppers and comparators
  * natively interact via {@link WorldlyContainer} without relying on InventoryMoveItemEvent.
- * Adapted automatically per Paper generation via {@code gradle/nms-shared.gradle}.
+ * Direct Paper 26.3 Mojang-mapped custom chest block entity.
  */
 public final class AetherChestBlockEntity extends ChestBlockEntity implements WorldlyContainer, AetherBlockEntityHandle {
 
@@ -108,7 +108,7 @@ public final class AetherChestBlockEntity extends ChestBlockEntity implements Wo
     @SuppressWarnings("unchecked")
     @Override
     protected NonNullList<ItemStack> getItems() {
-        return (NonNullList<ItemStack>) chest.getNativeAllItemsView();
+        return chest.getNativeAllItemsView();
     }
 
     @Override

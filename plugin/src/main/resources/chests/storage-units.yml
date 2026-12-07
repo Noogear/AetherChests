@@ -22,7 +22,7 @@ chests:
           - "<gray>可无限存储单一种类物品"
           - "<gray>支持原版漏斗自动推入与抽取"
         # item-model: 'my_pack:storage_unit'
-        # custom-model-data: 1001
+        # custom-model-data: {floats: [1001.0]}
         # glow: false
         # hide-tooltip: false
         # head: "base64:..."
@@ -35,14 +35,23 @@ chests:
     storage:
       # 最大存储数量，"-1" 表示无限制，支持任意大整数
       max-amount: "-1"
+      # 可选存储扩展项：
+      # keep-contents-on-break: false  # 破坏时是否将已存物品打包保留在箱子物品中（默认 false，直接掉落）
+      # void-excess: false             # 达到 max-amount 上限时，是否自动销毁多余存入的物品（默认 false）
+      # item-lock: false               # 是否默认开启物品类型锁定（清空后仍记住上次绑定的物品种类，默认 false）
+      # comparator-full-amount: -1     # 无限容量时红石比较器输出满信号（15）对应的基准数量（-1 自动计算）
+      # whitelist: []                  # 允许存入的物品白名单（支持 MATERIAL / * / #minecraft:标签 / MATERIAL@CMD / ce:/ia:/nexo:/oraxen:）
+      # blacklist: []                  # 禁止存入的物品黑名单（语法同上）
+    # 容器交互与红石开关（同样支持可选 linkable / place-permission / open-permission / use-permission / allow-input-faces / allow-output-faces）
     interaction:
-      auto-collect: false
-      has-signal: true
-      allow-input: true
-      allow-output: true
+      auto-collect: false            # 破坏时是否将箱子物品直接收入玩家背包
+      has-signal: true               # 是否向红石比较器输出填充信号
+      allow-input: true              # 是否允许漏斗等向存储单元输入物品
+      allow-output: true             # 是否允许漏斗等从存储单元抽取物品
     visuals:
       title: "<gradient:#38bdf8:#818cf8>无限存储单元</gradient> <dark_gray>| <dark_aqua>{item_name} <dark_gray>x<gold>{amount_formatted}"
-      # 省略 visuals.gui 时使用内置默认样式
+      # 省略 visuals.gui 时使用内置默认样式；empty-display-item 与 quick-buttons 的 material 均支持原版材质
+      # 以及自定义物品前缀（craftengine:/ce:、itemsadder:/ia:、nexo:、oraxen:）
       gui:
         empty-display-item:
           material: BLACK_STAINED_GLASS_PANE
@@ -68,6 +77,16 @@ chests:
             - "<green>Shift+点击中间格: <white>直接取出至背包"
             - "<green>拿着物品点中间格: <white>存入（右键存 1 个）"
             - "<green>Shift+点击背包同类物品: <white>批量存入"
+        # 可选快捷功能按钮：可配置在漏斗界面空余槽位 "0" / "1" / "3" / "4"（槽位 2 固定为存取交互位）
+        # 可用 action：DEPOSIT_ALL（一键存入背包同类）/ TOGGLE_ITEM_LOCK（切换物品锁定）/
+        #             TOGGLE_VOID_EXCESS（切换溢出销毁）/ STATS（聊天栏查看精确统计）/ NONE（纯装饰）
+        # 外观字段支持 material（支持原版与 ce:/ia:/nexo:/oraxen:）、name、lore、glow、hide-tooltip、
+        # item-model、custom-model-data、head、color、item-flags
+        # quick-buttons:
+        #   "0":
+        #     action: DEPOSIT_ALL
+        #     material: HOPPER
+        #     name: "<green>一键存入背包同类物品"
       particles:
         idle:
           - type: ENCHANT
@@ -86,13 +105,17 @@ chests:
         text-scale: 0.85
         line-width: 220
         background-color: '#66000000' # #AARRGGBB / #RRGGBB / 'transparent'
-        text-opacity: 255
+        text-opacity: 255             # 文字不透明度（0~255，255 为完全不透明）
         shadow: true
         see-through: false
         alignment: CENTER             # CENTER / LEFT / RIGHT
+        # 客户端渲染距离倍率（默认 1.0，调大可防远处提前消失）；如需覆盖服务端可见半径请设置可选的 view-distance（2~128 方块）
         view-range: 1.0
+        # view-distance: 24.0
         icon:
           enabled: true
+          # 可选图标模式：FIRST_ITEM（显示已存/首个物品，默认）/ MOST_ABUNDANT（多格箱数量最多物品）/ FIXED（固定显示 empty-material 或箱子自身物品）
+          # mode: FIRST_ITEM
           offset:
             x: 0.0
             y: 1.32
@@ -122,6 +145,8 @@ chests:
         material: TRAPPED_CHEST
     storage:
       max-amount: "-1"
+    # 自动吸取配置（chunk: false 时按 range 的 x/y/z 半径吸取，仅吸取与存储单元兼容的物品）
+    # 支持白名单/黑名单（语法同 collectors.yml）及可选 interval-ticks / max-items-per-cycle / min-item-age-ticks
     suction:
       enabled: true
       chunk: false

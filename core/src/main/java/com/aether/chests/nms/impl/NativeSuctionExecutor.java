@@ -27,11 +27,12 @@ import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.jetbrains.annotations.Nullable;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Zero-copy native spatial suction scanner running AABB entity queries directly inside NMS,
@@ -59,7 +60,9 @@ public final class NativeSuctionExecutor {
     private static final Item[] EMPTY_NMS_ITEMS = new Item[0];
 
     private final AetherChestsPlugin plugin;
-    private final ConcurrentHashMap<ItemMatcher, Item[]> whitelistNmsItemsCache = new ConcurrentHashMap<>();
+    private final Cache<ItemMatcher, Item[]> whitelistNmsItemsCache = Caffeine.newBuilder()
+            .maximumSize(1024)
+            .build();
 
     public NativeSuctionExecutor(AetherChestsPlugin plugin) {
         this.plugin = plugin;
@@ -70,29 +73,22 @@ public final class NativeSuctionExecutor {
     }
 
     private Item[] resolveWhitelistNmsItems(ItemMatcher matcher) {
-        Item[] cached = whitelistNmsItemsCache.get(matcher);
-        if (cached != null) {
-            return cached;
-        }
-        Set<Material> materials = matcher.resolveFiniteMaterials();
-        if (materials == null || materials.isEmpty()) {
-            return EMPTY_NMS_ITEMS;
-        }
-        ReferenceOpenHashSet<Item> unique = new ReferenceOpenHashSet<>(materials.size());
-        for (Material mat : materials) {
-            if (mat != null && mat.isItem()) {
-                Item nmsItem = CraftMagicNumbers.getItem(mat);
-                if (nmsItem != null && nmsItem != Items.AIR) {
-                    unique.add(nmsItem);
+        return whitelistNmsItemsCache.get(matcher, m -> {
+            Set<Material> materials = m.resolveFiniteMaterials();
+            if (materials == null || materials.isEmpty()) {
+                return EMPTY_NMS_ITEMS;
+            }
+            ReferenceOpenHashSet<Item> unique = new ReferenceOpenHashSet<>(materials.size());
+            for (Material mat : materials) {
+                if (mat != null && mat.isItem()) {
+                    Item nmsItem = CraftMagicNumbers.getItem(mat);
+                    if (nmsItem != null && nmsItem != Items.AIR) {
+                        unique.add(nmsItem);
+                    }
                 }
             }
-        }
-        Item[] resolved = unique.isEmpty() ? EMPTY_NMS_ITEMS : unique.toArray(EMPTY_NMS_ITEMS);
-        if (whitelistNmsItemsCache.size() > 1024) {
-            whitelistNmsItemsCache.clear();
-        }
-        whitelistNmsItemsCache.putIfAbsent(matcher, resolved);
-        return resolved;
+            return unique.isEmpty() ? EMPTY_NMS_ITEMS : unique.toArray(EMPTY_NMS_ITEMS);
+        });
     }
 
     static final class BatchChestEntry {

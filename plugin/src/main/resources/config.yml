@@ -1,62 +1,74 @@
 # ==============================================================================
 # AetherChests 主配置文件
-# 适配 Paper & Folia 1.21.4+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
+# 适配 Paper & Folia 26.3+ 的无限存储单元、自动吸取、自动售卖与链接箱插件
+# 内置售卖价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录
 # ==============================================================================
 config-version: 4
 
+# 插件默认语言（内置 zh_CN / en_US，也可在 lang/ 目录放入自定义语言文件，填写不含 .yml 的文件名）
 locale: "zh_CN"
 
+# 命令名称、别名与发箱上限配置（修改 primary 或 aliases 后需重启服务器生效）
 commands:
+  # 主命令名称（修改后需重启服务器生效）
   primary: "aetherchests"
+  # 命令别名列表（修改后需重启服务器生效）
   aliases:
     - "ac"
+  # 命令帮助中显示的描述文本
   description: "AetherChests management command"
+  # 单次 give 命令最多可给予的箱子数量（范围 1~65536）
   max-give-amount: 2304
 
+# 数据库存储配置（单服推荐默认 SQLite；跨服或大型服可改用 MySQL/MariaDB/PostgreSQL；修改类型或连接参数后需重启生效）
 database:
-  # 支持: SQLITE / MYSQL / MARIADB / POSTGRESQL
+  # 存储类型：SQLITE（本地单文件，默认）/ MYSQL / MARIADB / POSTGRESQL
   type: SQLITE
+  # SQLite 本地数据库文件路径（相对于插件数据目录；仅 SQLITE 生效）
   file: "data/storage.db"
+  # 远程数据库服务器地址（仅 MYSQL / MARIADB / POSTGRESQL 生效）
   host: "127.0.0.1"
+  # 远程数据库端口（MySQL/MariaDB 默认 3306，PostgreSQL 默认 5432）
   port: 3306
+  # 远程数据库名称（仅远程数据库生效）
   database: "aetherchests"
+  # 远程数据库登录用户名（仅远程数据库生效）
   username: "root"
+  # 远程数据库登录密码（仅远程数据库生效）
   password: ""
+  # 数据表名前缀（多服共用同一数据库时建议区分）
   table-prefix: "aetherchests_"
+  # 远程数据库连接是否启用 SSL 加密
   use-ssl: false
+  # 是否允许公钥检索（MySQL 8+ 未启用 SSL 时通常需保持 true）
   allow-public-key-retrieval: true
+  # 最大数据库连接数（仅远程数据库生效；SQLite 固定为单连接）
   max-pool-size: 8
   # 定时异步保存间隔（单位：tick，1200 ticks = 60 秒；设为 0 则仅在区块卸载和关服时保存）
   auto-save-interval-ticks: 1200
-  # 高级 HikariCP / SQLite 调优参数（通常保持默认即可）
-  # connection-timeout-ms: 10000
-  # max-lifetime-ms: 1800000
-  # idle-timeout-ms: 600000
-  # keepalive-time-ms: 0
-  # minimum-idle: -1
-  # leak-detection-threshold-ms: 30000
-  # sqlite-journal-mode: WAL
-  # sqlite-busy-timeout-ms: 5000
-  # ssl-mode: ""
 
+# 全局运行参数
 settings:
-  # 吸取箱允许吸取的最大掉落物 pickupDelay（原版 32767 表示永久不可拾取）
+  # 吸取箱允许吸取的最大掉落物拾取延迟（tick，原版 32767 表示永久不可拾取，设 32766 可跳过展示用掉落物）
   max-pickup-delay: 32767
   # 破坏无限存储单元时最多掉落多少组物品（-1 表示全部掉落，0 表示不掉落）
   max-stacks-on-drop: -1
-  # 箱子被爆炸摧毁时，箱子物品本身掉落的概率（0~100）
+  # 箱子被爆炸摧毁时，箱子物品本身掉落的概率（0~100；仅在下方 explode-proof 为 false 时生效）
   explode-drop-chance: 100
-  # 数字缩写格式（统一应用于存储单元展示与售卖收益播报）
+  # 是否启用数字简写（如 1.2K，应用于存储单元展示与售卖收益播报；当下方 number-format 节点被自定义修改时，以 number-format 为准）
   compact-number-format: true
-  # 周期任务冷却间隔（单位：tick；默认 10 ticks = 0.5 秒以兼顾吸取响应速度与掉落物合并）
+  # 自动吸取箱默认扫描间隔（单位：tick；默认 10 ticks = 0.5 秒，可在箱子模板的 suction.interval-ticks 单独覆盖）
   suction-interval-ticks: 10
+  # 自动售卖箱默认扫描售卖间隔（单位：tick；默认 20 ticks = 1 秒，可在箱子模板的 sell.interval-ticks 单独覆盖）
   sell-interval-ticks: 20
+  # 箱子待机粒子特效刷新间隔（单位：tick；数值越大越省性能）
   particle-interval-ticks: 5
-  # 外部经济插件不支持或留空时的控制台售卖命令回退（支持 {player-name} 与 {price}，留空禁用）
+  # 控制台售卖发奖命令（无外部经济插件时作为回退，或在 hooks.prefer-sell-command 为 true / 售卖箱 deposit-method 为 COMMAND 时使用；留空禁用）
+  # 支持占位符：{player-name}, {player-uuid}, {price}, {item}, {amount}, {chest-id}, {world}, {x}, {y}, {z}
   sell-command: ""
   # 售卖收益汇总播报间隔（单位：tick，12000 ticks = 10 分钟；设为 0 则禁用）
   sell-notify-interval-ticks: 12000
-  # 物品堆叠插件联动（AUTO=自动检测并启用 RoseStacker / DEFAULT=仅使用原版堆叠与零拷贝原生吸取 / ROSESTACKER=强制启用 RoseStacker）
+  # 物品堆叠插件联动：AUTO = 自动检测并启用 RoseStacker（未安装则用原版）/ DEFAULT = 仅使用原版堆叠 / ROSESTACKER = 强制启用 RoseStacker
   stacker-provider: AUTO
   # 是否在售卖播报中包含逐项售出物品明细
   detailed-sell-notifier: true
@@ -65,15 +77,15 @@ settings:
   allow-adjacent-special-chests: true
   # 破坏超大存储单元时每 tick 最多生成的掉落物品组数（防卡顿）
   max-raw-stacks-per-tick: 64
-  # 是否免疫爆炸 / 实体破坏 / 火焰烧毁
+  # 是否免疫 TNT/苦力怕/床等爆炸破坏（设为 true 时上方 explode-drop-chance 不生效）
   explode-proof: false
+  # 是否免疫凋灵/末影人等实体方块破坏
   entity-change-proof: false
+  # 是否免疫火焰烧毁
   fire-proof: true
   # 创造模式破坏箱子时是否仍掉落内部存储的物品
   creative-drops-contents: false
-  # 区块加载发现方块丢失时是否自动删除数据库记录（关闭可防数据包加载异常丢数据）
-  auto-remove-orphans: false
-  # 自动吸取掉落物时的粒子特效（格式: 粒子名;数量;偏移;速度，设为 none 禁用）
+  # 自动吸取掉落物时的粒子特效（格式：粒子名;数量;偏移;速度，设为 none 禁用）
   suction-particle: "CLOUD;2;0.05;0.01"
   # 自动售卖收益播报的最低累计金额门槛（低于此值继续累计暂不打扰）
   min-sell-notify-amount: 0.0
@@ -84,42 +96,70 @@ settings:
 
 # 放置数量上限与世界过滤风控
 limits:
+  # 世界过滤模式：BLACK_LIST（下方列表内的世界禁止放置）/ WHITE_LIST（仅下方列表内的世界允许放置）
   world-filter-mode: BLACK_LIST
+  # 世界过滤生效的世界名称列表（忽略大小写，示例：["spawn", "world_nether"]）
   worlds: []
+  # 每名玩家全局最多可放置的特殊箱子总数（0 表示不限；拥有 aetherchests.bypass.limit 权限可绕过，也可通过 aetherchests.limit.<数量> 单独提升）
   max-per-player: 0
+  # 单个区块内最多可放置的特殊箱子总数（0 表示不限）
   max-per-chunk: 0
+  # 单个领地/空岛内最多可放置的特殊箱子总数（0 表示不限；安装 AetherSky 时优先读取空岛升级树动态配额）
+  max-per-region: 0
+  # 按箱子模板 ID 限制单名玩家的放置上限（0 或省略表示不限）
+  # 示例：
+  #   chunk_collector: 4
+  #   sell_chest: 2
   max-per-profile: {}
-  # 可选权限组放置上限覆盖（同时支持 aetherchests.limit.<数量> 数值权限节点）
+  # 按权限节点覆盖玩家全局放置上限（同时支持 aetherchests.limit.<数量> 数值权限节点，取最高值生效）
+  # 示例：
+  #   "aetherchests.vip": 32
+  #   "aetherchests.mvp": 64
   groups: {}
 
 # 第三方联动开关
 hooks:
+  # 是否启用 Vault 经济插件联动（将自动售卖收益存入玩家账户）
   vault-enabled: true
+  # 当 settings.sell-command 非空时，是否优先执行控制台命令发奖而非通过 Vault 入账
   prefer-sell-command: false
+  # 是否注册 PlaceholderAPI 扩展变量（%aetherchests_*%）
   placeholder-api-enabled: true
+  # 是否在消息、界面与悬浮全息文字中解析外部 PlaceholderAPI 变量（%...%）
   parse-external-placeholders: true
 
-# 统一领地与空岛保护校验配置（aether-protection）
+# 领地与空岛保护兼容检测配置（自动兼容主流领地/空岛插件，防止玩家在无权区域操作箱子）
 protection:
+  # 是否启用领地与空岛保护权限检测
   enabled: true
+  # 权限检测方式：BREAK（按方块破坏权限判定）/ INTERACT（按容器交互权限判定）/ BOTH（同时检测破坏与交互权限）
   probe-mode: BREAK
+  # 仅在 probe-mode 为 BOTH 时生效的判定策略：ANY_ALLOW（任一允许即放行）/ ALL_ALLOW（两者均允许才放行）
   probe-policy: ANY_ALLOW
+  # 跳过保护检测的世界名称列表（如公共资源世界，一般留空）
   ignored-worlds: []
+  # 跳过保护检查的特定插件兼容项列表（仅排查第三方插件误拦冲突时按提示填写，一般留空）
   ignored-listeners: []
+  # 玩家操作被拦截时，是否在调试日志中指出拦截来源插件（便于排错）
   report-culprit: true
+  # 同一位置保护检测结果的缓存时长（单位：秒，设为 0 关闭缓存）
   cache-seconds: 30
+  # 是否在控制台输出每次权限拦截记录（仅排查领地冲突时建议临时开启）
   log-denials: false
+  # 跳过兼容检测的插件名称列表（避免自定义方块插件对自身方块重复拦截）
   excluded-plugins:
     - "CraftEngine"
 
 # CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）
 craftengine:
+  # 是否启用 CraftEngine 自定义物品与自定义方块联动（修改后需重启服务器生效）
   enabled: true
 
-# PacketEvents 软依赖发包全息配置（未安装 PacketEvents 时自动禁用，零额外运行开销）
+# 悬浮全息文字配置（需安装 PacketEvents 插件，未安装时自动关闭）
 hologram:
+  # 是否启用悬浮全息文字（需安装 PacketEvents 插件，未安装时自动关闭）
   enabled: true
-  # 统一可见距离（单位：方块；所有箱子共用此范围，玩家进入该范围内才创建并显示全息）
+  # 默认可见距离（单位：方块；可在各箱子模板的 visuals.hologram.view-distance 单独覆盖）
   view-distance: 24.0
   # 玩家视野追踪扫描间隔（单位：tick，默认 10 ticks = 0.5 秒）
   scan-interval-ticks: 10
@@ -127,67 +167,101 @@ hologram:
   default-refresh-interval-ticks: 20
   # 售卖箱最近销售额统计窗口（单位：秒，默认 600 秒 = 10 分钟）
   sales-window-seconds: 600
-  # Display 实体客户端平滑插值时长（单位：tick，0 为禁用；由客户端 60fps 平滑补间）
+  # 全息文字位置/内容变化的平滑过渡时长（tick，0 为禁用）
   interpolation-ticks: 2
 
 # 链接箱配置
 linked-chest:
-  # 父箱子被破坏时子链接箱的处理方式:
-  # - INVALIDATE: 保留原地但进入失效状态，右键提示已失效，破坏后掉落未绑定链接箱
-  # - DESTROY: 同步破坏所有关联子链接箱并掉落未绑定链接箱（未加载区块会在下次加载时自动销毁）
+  # 父箱子被破坏时子链接箱的处理方式：
+  # - INVALIDATE：保留原地但进入失效状态，右键提示已失效，破坏后掉落未绑定链接箱
+  # - DESTROY：同步破坏所有关联子链接箱（未加载区块会在下次加载时自动销毁）
   on-parent-break: INVALIDATE
-  # 是否仅允许父箱主人左键绑定/克隆链接箱（拥有 aetherchests.bypass.owner 权限的管理员可绕过）
+  # 是否仅允许父箱主人绑定/克隆链接箱（操作方式由下方 bind-trigger 决定；拥有 aetherchests.bypass.owner 权限的管理员可绕过）
   owner-only-bind: true
-  # 左键绑定/克隆时是否同时校验父箱所在领地/空岛的容器访问权限（防失去领地权限后仍回去克隆）
+  # 绑定/克隆链接箱时，是否同时校验父箱所在领地/空岛的容器访问权限（防失去领地权限后继续克隆）
   require-parent-container-permission: true
   # 是否仅允许父箱主人放置已绑定的链接箱（与目标地点领地/空岛建造权限同时生效）
   owner-only-place: true
-  # 单个父箱允许绑定的最大子链接箱数（0=不限）、最大距离（0=不限）、跨世界开关、销毁时是否掉落物品
+  # 单个父箱允许绑定的最大子链接箱数量（0 表示不限）
   max-children-per-parent: 0
+  # 子链接箱与父箱之间的最大允许距离（单位：方块，0 表示不限）
   max-distance: 0
+  # 是否允许跨世界/跨维度放置子链接箱
   allow-cross-world: true
+  # 仅当 on-parent-break 为 DESTROY 时生效：自动销毁的子链接箱是否掉落未绑定物品
   drop-on-destroy: true
-  # 左键绑定父箱后，手中已绑定链接箱物品的展示配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
+  # 绑定父箱后（由 bind-trigger 触发），手中已绑定链接箱物品的展示配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）
   bound-item:
+    # 已绑定状态下的物品名称
     name: "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)"
+    # 已绑定状态下的物品 Lore 描述
     lore:
       - "<gray>父箱类型: <white>{parent_name}"
       - "<gray>父箱主人: <aqua>{owner}"
       - "<gray>父箱坐标: <yellow>{world} <gray>({x}, {y}, {z})"
       - "<gray>放置后将共享父箱存储与功能（外观与粒子依模板配置）"
+    # 是否附加附魔发光效果
     glow: true
     # 可选定制绑定态手持外观（留空继承原物品材质与模型）
     # material: ENDER_CHEST
     # item-model: "minecraft:ender_chest"
-    # custom-model-data: 1001
-  # 绑定/解绑操作方式: LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE
+    # custom-model-data: {floats: [1001.0]}
+  # 手持链接箱点击父箱触发绑定的操作方式：LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE
   bind-trigger: LEFT_CLICK
+  # 手持已绑定链接箱触发解绑的操作方式：LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE
   unbind-trigger: NONE
+  # 是否允许对已绑定链接箱重新指向其他父箱（配合 bind-trigger 或 unbind-trigger 使用）
   allow-rebind: true
 
-# 数字简化与货币格式配置（统一应用于全息图、GUI 与售卖收益播报）
+# 数字简写与货币格式配置（统一应用于全息文字、界面与售卖收益播报；一旦自定义修改本节点任意项，将优先替代 settings.compact-number-format）
+# 中文万/亿单位示例：locale 设为 "zh_CN"，compact-step 设为 10000，
+# compact-suffixes 设为 ["", "万", "亿", "兆", "京"]，currency-symbol 设为 "¥"
 number-format:
+  # 数字千分位与小数点地区格式（如 "en_US"、"zh_CN"）
   locale: "en_US"
+  # 是否启用简写单位（false 时显示完整数字）
   compact: true
+  # 保留小数位数（0~8，末尾多余的 0 会自动省略）
   precision: 2
+  # 小数舍入方式：HALF_UP（四舍五入）/ DOWN（截断）/ UP（进位）/ HALF_EVEN
   rounding-mode: HALF_UP
+  # 简写进位基数（英文 K/M/B 填 1000；中文 万/亿 填 10000）
   compact-step: 1000
+  # 各级简写后缀列表（第 1 项 "" 表示未达进位时的无后缀占位）
   compact-suffixes: ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc"]
+  # 货币符号（如 "$", "¥", "金币"，留空则不显示）
   currency-symbol: ""
+  # true = 货币符号在数字前（如 $1.5K）；false = 在数字后（如 1.5K 金币）
   currency-prefix: true
+  # 货币符号与数字之间的分隔字符（如 " "，留空紧密连接）
   currency-separator: ""
 
-# 交互与事件音效配置（格式: 音效名;音源;音量;音调，设为 none 静音或保持原版）
+# 交互与事件音效配置
+# 格式："音效名;音源;音量;音调"（也可简写为 "音效名;音量;音调"），设为 "none" 表示静音或保留原版声音
+# 可用音源：MASTER / MUSIC / RECORD / WEATHER / BLOCK / HOSTILE / NEUTRAL / PLAYER / AMBIENT / VOICE
+# 音量范围 >= 0.0（常用 0.5~1.0）；音调范围 0.0~2.0（1.0 为原声，越大越尖锐）
 sounds:
+  # 放置特殊箱子时播放的音效
   chest-place: "none"
+  # 破坏特殊箱子时播放的音效
   chest-break: "none"
+  # 链接箱成功绑定父箱时播放的音效
   link-bind: "entity.experience_orb.pickup;PLAYER;0.8;1.2"
+  # 链接箱解除绑定时播放的音效
   link-unbind: "block.lever.click;PLAYER;0.8;0.8"
+  # 向存储单元存入物品时播放的音效
   storage-deposit: "none"
+  # 从存储单元取出物品时播放的音效
   storage-withdraw: "none"
+  # 向已绑定物品的存储单元放入其他物品被拒绝时的提示音效
   storage-wrong-item: "entity.villager.no;PLAYER;0.7;1.0"
+  # 存储单元已满无法继续存入时的提示音效
   storage-full: "block.note_block.bass;PLAYER;0.7;0.8"
+  # 多页箱子翻页时的提示音效
   page-turn: "ui.button.click;PLAYER;0.6;1.2"
+  # 自动售卖箱成功售出物品时播放的音效
   auto-sell: "none"
+  # 打开特殊箱子界面时播放的音效
   chest-open: "none"
+  # 关闭特殊箱子界面时播放的音效
   chest-close: "none"

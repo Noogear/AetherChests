@@ -41,6 +41,7 @@ public final class DatabaseService {
     private AetherDatabase database;
     private String tableName;
     private DatabaseType databaseType;
+    private final ConcurrentHashMap<BlockPos, Long> quarantined = new ConcurrentHashMap<>();
 
     public DatabaseService(JavaPlugin plugin, PluginConfig config) {
         this.plugin = plugin;
@@ -88,6 +89,9 @@ public final class DatabaseService {
                                     storage_max_amount TEXT,
                                     linked_parent TEXT,
                                     linked_state INTEGER NOT NULL DEFAULT 0,
+                                    lifecycle_state VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+                                    quarantined_at BIGINT NOT NULL DEFAULT 0,
+                                    quarantine_reason VARCHAR(64) NOT NULL DEFAULT '',
                                     updated_at BIGINT NOT NULL
                                 )
                                 """.formatted(tableName, blob, blob);
@@ -107,6 +111,9 @@ public final class DatabaseService {
                                     storage_max_amount VARCHAR(128),
                                     linked_parent VARCHAR(191),
                                     linked_state SMALLINT NOT NULL DEFAULT 0,
+                                    lifecycle_state VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+                                    quarantined_at BIGINT NOT NULL DEFAULT 0,
+                                    quarantine_reason VARCHAR(64) NOT NULL DEFAULT '',
                                     updated_at BIGINT NOT NULL
                                 )
                                 """.formatted(tableName, blob, blob);
@@ -126,32 +133,18 @@ public final class DatabaseService {
                                     storage_max_amount VARCHAR(128),
                                     linked_parent VARCHAR(191),
                                     linked_state TINYINT NOT NULL DEFAULT 0,
-                                    updated_at BIGINT NOT NULL,
-                                    INDEX idx_chunk (world, chunk_x, chunk_z)
+                                    lifecycle_state VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+                                    quarantined_at BIGINT NOT NULL DEFAULT 0,
+                                    quarantine_reason VARCHAR(64) NOT NULL DEFAULT '',
+                                    updated_at BIGINT NOT NULL
                                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                                 """.formatted(tableName, blob, blob);
                         };
                         try (Statement st = conn.createStatement()) {
                             st.execute(createSql);
-                            if (dialect == SqlDialect.SQLITE || dialect == SqlDialect.POSTGRESQL) {
-                                st.execute("CREATE INDEX IF NOT EXISTS idx_" + tableName + "_chunk ON " + tableName + " (world, chunk_x, chunk_z)");
-                            }
-                            if (!SchemaMigrator.columnExists(conn, tableName, "placer_name")) {
-                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN placer_name "
-                                        + (dialect == SqlDialect.SQLITE ? "TEXT" : "VARCHAR(32)"));
-                            }
-                            if (!SchemaMigrator.columnExists(conn, tableName, "linked_parent")) {
-                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_parent "
-                                        + (dialect == SqlDialect.SQLITE ? "TEXT" : "VARCHAR(191)"));
-                            }
-                            if (!SchemaMigrator.columnExists(conn, tableName, "linked_state")) {
-                                String stateCol = switch (dialect) {
-                                    case SQLITE -> "INTEGER NOT NULL DEFAULT 0";
-                                    case POSTGRESQL -> "SMALLINT NOT NULL DEFAULT 0";
-                                    case MYSQL, MARIADB -> "TINYINT NOT NULL DEFAULT 0";
-                                };
-                                st.execute("ALTER TABLE " + tableName + " ADD COLUMN linked_state " + stateCol);
-                            }
+                            String index = dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB
+                                    ? "idx_chunk" : "idx_" + tableName + "_chunk";
+                            SchemaMigrator.ensureIndex(conn, dialect, tableName, index, false, "world", "chunk_x", "chunk_z");
                         }
                     }
                 }
@@ -160,9 +153,10 @@ public final class DatabaseService {
 
     public Map<ChunkKey, Map<BlockPos, UnloadedChestData>> loadAllUnloaded() throws SQLException {
         Map<ChunkKey, Map<BlockPos, UnloadedChestData>> byChunk = new ConcurrentHashMap<>();
-        List<String> invalidLocations = new ArrayList<>();
+        quarantined.clear();
 
-        String sql = "SELECT location, placer, placer_name, profile_id, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state FROM " + tableName;
+        String sql = "SELECT location, placer, placer_name, profile_id, pages_data, storage_item, storage_amount, storage_max_amount, linked_parent, linked_state, lifecycle_state, quarantined_at FROM "
+                + tableName + " WHERE lifecycle_state<>'PURGED'";
         database.execute(conn -> {
             try (PreparedStatement ps = conn.prepareStatement(sql);
                  ResultSet rs = ps.executeQuery()) {
@@ -176,9 +170,8 @@ public final class DatabaseService {
                         continue;
                     }
 
-                    if (false && Bukkit.getWorld(pos.world()) == null) {
-                        invalidLocations.add(locRaw);
-                        continue;
+                    if ("QUARANTINED".equals(rs.getString("lifecycle_state"))) {
+                        quarantined.put(pos, rs.getLong("quarantined_at"));
                     }
 
                     String profileId = rs.getString("profile_id");
@@ -206,22 +199,76 @@ public final class DatabaseService {
             }
         });
 
-        if (!invalidLocations.isEmpty()) {
-            deleteBatchAsync(invalidLocations);
-            plugin.getLogger().info("Queued deletion of " + invalidLocations.size() + " chests in invalid worlds.");
-        }
 
         return byChunk;
+    }
+
+    public boolean isQuarantined(BlockPos position) { return quarantined.containsKey(position); }
+
+    public Map<BlockPos, Long> quarantined() { return Map.copyOf(quarantined); }
+
+    public void quarantine(ChestSnapshot snapshot) {
+        BlockPos position = snapshot.position();
+        long timestamp = System.currentTimeMillis();
+        if (quarantined.putIfAbsent(position, timestamp) != null) return;
+        saveBatchAsync(List.of(snapshot)).thenCompose(ignored ->
+                setLifecycle(position, "ACTIVE", "QUARANTINED", timestamp, "missing-block"))
+                .exceptionally(error -> {
+                    plugin.getLogger().log(Level.SEVERE, "Could not persist quarantined chest " + position, error);
+                    return false;
+                });
+    }
+
+    public CompletableFuture<Boolean> restore(BlockPos position) {
+        return setLifecycle(position, "QUARANTINED", "ACTIVE", 0, "").thenApply(changed -> {
+            if (changed) quarantined.remove(position);
+            return changed;
+        });
+    }
+
+    public CompletableFuture<Boolean> purge(BlockPos position) {
+        return setLifecycle(position, "QUARANTINED", "PURGED", 0, "operator-purge").thenApply(changed -> {
+            if (changed) quarantined.remove(position);
+            return changed;
+        });
+    }
+
+    private CompletableFuture<Boolean> setLifecycle(BlockPos position, String previous, String next, long at, String reason) {
+        return database.queryAsync(dbExecutor, connection -> {
+            String clearPayload = "PURGED".equals(next)
+                    ? ",pages_data=NULL,storage_item=NULL,storage_amount=NULL,linked_parent=NULL" : "";
+            try (var update = connection.prepareStatement("UPDATE " + tableName
+                    + " SET lifecycle_state=?,quarantined_at=?,quarantine_reason=?" + clearPayload
+                    + " WHERE location=? AND lifecycle_state=?")) {
+                update.setString(1, next);
+                update.setLong(2, at);
+                update.setString(3, reason);
+                update.setString(4, position.serialize());
+                update.setString(5, previous);
+                return update.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public CompletableFuture<Void> saveNewChest(ChestSnapshot snapshot) {
+        return setLifecycle(snapshot.position(), "PURGED", "ACTIVE", 0, "")
+                .thenCompose(ignored -> saveBatchAsync(List.of(snapshot)));
     }
 
     public CompletableFuture<Void> saveBatchAsync(List<ChestSnapshot> snapshots) {
         if (snapshots.isEmpty()) {
             return CompletableFuture.completedFuture(null);
         }
-        return CompletableFuture.runAsync(() -> saveBatchBlocking(snapshots), dbExecutor);
+        List<ChestSnapshot> pending = List.copyOf(snapshots);
+        return CompletableFuture.runAsync(() -> {
+            var batches = pending.stream().gather(java.util.stream.Gatherers.windowFixed(256)).iterator();
+            while (batches.hasNext()) {
+                saveBatchBlocking(batches.next());
+            }
+        }, dbExecutor);
     }
 
-    public void saveBatchBlocking(List<ChestSnapshot> snapshots) {
+    private void saveBatchBlocking(List<ChestSnapshot> snapshots) {
         if (snapshots.isEmpty()) {
             return;
         }
@@ -250,7 +297,7 @@ public final class DatabaseService {
                         ps.setString(7, s.profileId());
                         ps.setString(8, s.chestType().name());
                         ps.setBytes(9, s.pagesData());
-                        ps.setBytes(10, s.storageItemData());
+                        ps.setBytes(10, s.storageItemDataReadOnly());
                         ps.setString(11, s.storageAmount());
                         ps.setString(12, s.storageMaxAmount());
                         ps.setString(13, s.linkedParent() == null ? null : s.linkedParent().serialize());
@@ -263,6 +310,7 @@ public final class DatabaseService {
             });
         } catch (SQLException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to save batch of " + snapshots.size() + " chests", ex);
+            throw new java.util.concurrent.CompletionException(ex);
         }
     }
 
@@ -277,11 +325,14 @@ public final class DatabaseService {
         return database.transactionAsync(dbExecutor, conn -> {
             String sql = "DELETE FROM " + tableName + " WHERE location = ?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                for (String loc : serializedLocations) {
-                    ps.setString(1, loc);
-                    ps.addBatch();
+                var batches = serializedLocations.stream().gather(java.util.stream.Gatherers.windowFixed(256)).iterator();
+                while (batches.hasNext()) {
+                    for (String loc : batches.next()) {
+                        ps.setString(1, loc);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
                 }
-                ps.executeBatch();
             }
         }).exceptionally(ex -> {
             plugin.getLogger().log(Level.SEVERE, "Failed to delete chest rows", ex);

@@ -1,34 +1,51 @@
-# 自动售卖箱模板 (CHEST，仅 CHEST 支持 sell 节点)
+# ==============================================================================
+# 自动售卖箱模板 (type: CHEST；仅 CHEST 类型支持 sell 自动售卖节点)
 # 标题占位符 (visuals.title): {page}, {pages}, {owner}, {placer}
-# 全息占位符 (visuals.hologram): {sales_window}, {sales_exact}, {sales_items}, {sales_window_minutes},
+# 全息占位符 (visuals.hologram): {sales_window}, {sales_exact}, {sales_items},
+#                               {sales_window_minutes}, {status},
 #                               {total_items}, {occupied_slots}, {owner}, {placer}
+# ==============================================================================
 
 chests:
   sell_chest:
     type: CHEST
     carrier:
+      # 手持物品外观（支持原版材质或 'craftengine:命名空间:物品ID'）
       item:
         material: CHEST
         name: "<gradient:#ec4899:#f472b6>自动售卖箱</gradient> <gray>(放置激活)"
         lore:
           - "<gray>自动出售箱内可售物品"
+      # 放置后的方块外观（支持 CHEST / TRAPPED_CHEST / BARREL，或 'craftengine:命名空间:方块ID'）
       block:
-        # 支持 CHEST / TRAPPED_CHEST / BARREL
         material: CHEST
     storage:
       rows: 6
       pages: 1
+    # 自动售卖规则配置
     sell:
       enabled: true
+      # 售卖收益倍率（如 1.0 为原价，1.5 为 1.5 倍收益；与单价和数量相乘）
       multiplier: 1.0
+      # 收益入账方式：
+      # - "DEFAULT"：通过默认经济插件（如 Vault）直接存入账户
+      # - "COMMAND"：执行控制台发奖命令（优先下方 command，未配置时回退 config.yml 中的 settings.sell-command）
       deposit-method: "DEFAULT"
+      # 售卖白名单/黑名单（白名单非空时仅出售匹配项；黑名单始终跳过）
+      # 匹配语法：原版材质名（DIAMOND）、通配符（*）、物品标签（#minecraft:logs）、
+      #          材质@自定义模型值（PAPER@1001）、自定义物品（craftengine:/ce:/itemsadder:/ia:/nexo:/oraxen:）
       whitelist: []
       blacklist: []
-      # 安全防误卖保护：跳过改名、附魔、带 Lore 或带有自定义模型/PDC 数据的物品
+      # 安全防误卖保护：跳过改名、附魔、带 Lore 或附带自定义数据的物品
       skip-named-items: true
       skip-enchanted-items: true
       skip-lore-items: true
       skip-custom-items: true
+      # 可选售卖扩展项（省略时按默认值或继承 config.yml 全局设置）：
+      # interval-ticks: 0        # 单独覆盖该箱子的售卖检测间隔（tick，0 表示继承 settings.sell-interval-ticks）
+      # online-only: false       # true = 仅在箱子主人在线时才执行自动售卖
+      # offline-multiplier: 1.0  # 箱子主人离线时的额外收益倍率（与 multiplier 相乘）
+      # command: ""              # deposit-method 为 COMMAND 时的专属控制台命令（占位符同 settings.sell-command）
     interaction:
       auto-collect: false
       has-signal: true

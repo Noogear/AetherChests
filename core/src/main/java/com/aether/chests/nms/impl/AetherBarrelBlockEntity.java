@@ -33,7 +33,7 @@ import java.util.List;
 /**
  * Custom {@link BarrelBlockEntity} supporting zero-event {@link WorldlyContainer} hopper access,
  * native comparator signals, and O(1) open/close state updates without 5-tick entity scans.
- * Adapted automatically per Paper generation via {@code gradle/nms-shared.gradle}.
+ * Direct Paper 26.3 Mojang-mapped custom barrel block entity.
  */
 public final class AetherBarrelBlockEntity extends BarrelBlockEntity implements WorldlyContainer, AetherBlockEntityHandle {
 
@@ -101,7 +101,7 @@ public final class AetherBarrelBlockEntity extends BarrelBlockEntity implements 
     @SuppressWarnings("unchecked")
     @Override
     protected NonNullList<ItemStack> getItems() {
-        return (NonNullList<ItemStack>) chest.getNativeAllItemsView();
+        return chest.getNativeAllItemsView();
     }
 
     @Override

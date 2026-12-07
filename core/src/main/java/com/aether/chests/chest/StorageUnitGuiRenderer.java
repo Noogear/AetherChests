@@ -16,27 +16,29 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.math.BigInteger;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Hopper GUI rendering and title formatting helper extracted from {@link StorageUnitChest}.
  */
 final class StorageUnitGuiRenderer {
 
-    private static final ConcurrentHashMap<StorageUnitGuiSpec.EmptyDisplaySpec, CompiledItemTemplate> EMPTY_TEMPLATE_CACHE =
-            new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<StorageUnitGuiSpec.QuickButtonSpec, CompiledItemTemplate> BUTTON_TEMPLATE_CACHE =
-            new ConcurrentHashMap<>();
+    private static final Cache<GuiItemSpec, CompiledItemTemplate> EMPTY_TEMPLATE_CACHE = Caffeine.newBuilder()
+            .maximumSize(256)
+            .build();
+    private static final Cache<StorageUnitGuiSpec.QuickButtonSpec, CompiledItemTemplate> BUTTON_TEMPLATE_CACHE = Caffeine.newBuilder()
+            .maximumSize(512)
+            .build();
 
     private StorageUnitGuiRenderer() {
     }
 
     public static void invalidateTemplateCache() {
-        EMPTY_TEMPLATE_CACHE.clear();
-        BUTTON_TEMPLATE_CACHE.clear();
+        EMPTY_TEMPLATE_CACHE.invalidateAll();
+        BUTTON_TEMPLATE_CACHE.invalidateAll();
     }
 
     public static void renderStorageGuiInto(
@@ -56,9 +58,8 @@ final class StorageUnitGuiRenderer {
             @Nullable StorageUnitChest storageChest
     ) {
         StorageUnitGuiSpec guiSpec = profile != null ? profile.visuals().gui() : StorageUnitGuiSpec.DEFAULT;
-        StorageUnitGuiSpec.EmptyDisplaySpec empty = guiSpec.emptyDisplayItem();
+        GuiItemSpec empty = guiSpec.emptyDisplayItem();
         StorageUnitGuiSpec.FilledDisplaySpec filled = guiSpec.filledDisplayItem();
-        ItemStack displayStack;
 
         boolean locked = storageChest != null && storageChest.isItemLock();
         boolean voidExcess = storageChest != null && storageChest.isVoidExcess();
@@ -80,16 +81,11 @@ final class StorageUnitGuiRenderer {
                 .resolver(Placeholder.unparsed("void_excess_status", voidExcess ? enabledLbl : disabledLbl))
                 .build();
 
-        try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
+        PlaceholderEvalScope.run(() -> {
+            ItemStack displayStack;
             if ((snap.amount().signum() <= 0 && !locked) || snap.storedItem().isEmpty()) {
-                CompiledItemTemplate tpl = EMPTY_TEMPLATE_CACHE.computeIfAbsent(empty, e -> CompiledItemTemplate.compile(
-                        new GuiItemSpec(
-                                e.material(), 1, e.name(), e.lore(),
-                                e.glow(), e.hideTooltip(), e.itemModel(), e.customModelData(),
-                                e.head(), e.color(), e.itemFlags(), null,
-                                Map.of(), null, null, null, null, null, false, null, null, null,
-                                List.of(), List.of(), List.of(), List.of(), List.of()
-                        ),
+                CompiledItemTemplate tpl = EMPTY_TEMPLATE_CACHE.get(empty, e -> CompiledItemTemplate.compile(
+                        e,
                         Material.BLACK_STAINED_GLASS_PANE
                 ));
                 displayStack = tpl.render(null, fullResolver);
@@ -107,20 +103,14 @@ final class StorageUnitGuiRenderer {
                     if (slot < 0 || slot >= StorageUnitChest.GUI_SIZE || slot == StorageUnitChest.INTERACT_SLOT) {
                         continue;
                     }
-                    CompiledItemTemplate tpl = BUTTON_TEMPLATE_CACHE.computeIfAbsent(btn, b -> CompiledItemTemplate.compile(
-                            new GuiItemSpec(
-                                    b.material(), 1, b.name(), b.lore(),
-                                    b.glow(), b.hideTooltip(), b.itemModel(), b.customModelData(),
-                                    b.head(), b.color(), b.itemFlags(), null,
-                                    Map.of(), null, null, null, null, null, false, null, null, null,
-                                    List.of(), List.of(), List.of(), List.of(), List.of()
-                            ),
+                    CompiledItemTemplate tpl = BUTTON_TEMPLATE_CACHE.get(btn, b -> CompiledItemTemplate.compile(
+                            b.item(),
                             Material.CHEST
                     ));
                     targetContainer.setBukkitItemSilently(slot, tpl.render(null, fullResolver));
                 }
             }
-        }
+        });
     }
 
     public static Component renderStorageTitle(

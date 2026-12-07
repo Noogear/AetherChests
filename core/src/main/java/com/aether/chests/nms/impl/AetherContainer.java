@@ -274,10 +274,8 @@ public final class AetherContainer implements Container, PageContainer {
     }
 
     @Override
-    public int tryInsertNativeStack(Object nativeTemplateStack, int requestedAmount) {
-        return nativeTemplateStack instanceof ItemStack template
-                ? tryInsertNms(template, requestedAmount)
-                : 0;
+    public int tryInsertNativeStack(ItemStack nativeTemplateStack, int requestedAmount) {
+        return nativeTemplateStack != null ? tryInsertNms(nativeTemplateStack, requestedAmount) : 0;
     }
 
     @Override
@@ -310,7 +308,7 @@ public final class AetherContainer implements Container, PageContainer {
         if (maxToRemove <= 0 || template == null || template.isEmpty()) {
             return maxToRemove;
         }
-        ItemStack templateNms = (ItemStack) template.nativeStack();
+        ItemStack templateNms = template.nativeStack();
         int remaining = maxToRemove;
         int limit = usableSize;
         for (int slot = 0; slot < limit && remaining > 0; slot++) {
@@ -433,22 +431,22 @@ public final class AetherContainer implements Container, PageContainer {
     }
 
     @Override
-    public Object getNativeSlotVolatile(int slot) {
+    public ItemStack getNativeSlotVolatile(int slot) {
         return getSlotVolatile(slot);
     }
 
     @Override
-    public void setNativeSlot(int slot, Object nativeStack) {
-        setItem(slot, nativeStack instanceof ItemStack s ? s : ItemStack.EMPTY);
+    public void setNativeSlot(int slot, ItemStack nativeStack) {
+        setItem(slot, nativeStack != null ? nativeStack : ItemStack.EMPTY);
     }
 
     @Override
-    public Object removeNativeSlot(int slot, int amount) {
+    public ItemStack removeNativeSlot(int slot, int amount) {
         return removeItem(slot, amount);
     }
 
     @Override
-    public Object removeNativeSlotNoUpdate(int slot) {
+    public ItemStack removeNativeSlotNoUpdate(int slot) {
         return removeItemNoUpdate(slot);
     }
 

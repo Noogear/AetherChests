@@ -1,6 +1,7 @@
 package com.aether.chests.chest;
 
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.chest.ChestType;
@@ -11,6 +12,9 @@ import com.aether.chests.storage.DatabaseService;
 import com.aether.chests.storage.LinkState;
 import com.aether.chests.storage.UnloadedChestData;
 import com.aether.item.CustomItemRegistry;
+import com.aether.item.ItemComponents;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import com.aether.runtime.spatial.BlockPos;
 import com.aether.runtime.spatial.ChunkKey;
 import com.aether.chests.util.ItemUtil;
@@ -74,6 +78,8 @@ public final class ChestManager {
     final Map<BlockPos, AbstractAetherChest> residentParents = new ConcurrentHashMap<>();
     final Map<BlockPos, Set<BlockPos>> linkedChildrenByParent = new ConcurrentHashMap<>();
     final Map<BlockPos, OwnerProfileRef> chestOwnerIndex = new ConcurrentHashMap<>();
+    final Map<BlockPos, com.aether.protection.RegionIdentity> chestRegionIndex = new ConcurrentHashMap<>();
+    final Map<com.aether.protection.RegionIdentity, AtomicInteger> regionChestCounts = new ConcurrentHashMap<>();
     final Map<UUID, OwnerChestCounters> ownerChestCounters = new ConcurrentHashMap<>();
     final Map<UUID, Set<AbstractAetherChest>> activeChestsByOwner = new ConcurrentHashMap<>();
     final Object[] activationStripes = createStripes();
@@ -114,7 +120,7 @@ public final class ChestManager {
             reconcileLoadedLinks(loaded);
 
             int total = loaded.values().stream().mapToInt(Map::size).sum();
-            plugin.getLogger().info("Indexed " + total + " chest records across " + loaded.size() + " chunks.");
+            plugin.getLogger().info("Indexed " + total + " chest records across " + loaded.size() + " chunks (" + databaseService.quarantined().size() + " quarantined).");
 
             // Activate any chunks that are already loaded on startup safely on their region threads.
             for (World world : Bukkit.getWorlds()) {
@@ -288,9 +294,9 @@ public final class ChestManager {
                 customOverride.setAmount(1);
                 base = customOverride;
             } else {
-                Material matOverride = Material.matchMaterial(tpl.material());
+                Material matOverride = PaperMaterials.find(tpl.material());
                 if (matOverride != null && matOverride.isItem()) {
-                    base = new ItemStack(matOverride, 1);
+                    base = ItemStack.of(matOverride);
                 }
             }
         }
@@ -299,26 +305,39 @@ public final class ChestManager {
                 ? Collections.emptyList()
                 : plugin.getMessageService().deserializeLines(tpl.lore(), resolver);
 
-        base.editMeta(meta -> {
-            meta.displayName(boundName);
-            if (!boundLore.isEmpty()) {
-                meta.lore(boundLore);
+        ItemComponents.setCustomName(base, boundName);
+        if (!boundLore.isEmpty()) {
+            ItemComponents.setLore(base, boundLore);
+        }
+        if (tpl.glow()) {
+            base.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+        }
+        if (tpl.itemModel() != null) {
+            NamespacedKey modelKey = NamespacedKey.fromString(tpl.itemModel());
+            if (modelKey != null) {
+                base.setData(DataComponentTypes.ITEM_MODEL, modelKey);
             }
-            if (tpl.glow()) {
-                meta.setEnchantmentGlintOverride(true);
-            }
-            if (tpl.itemModel() != null) {
-                NamespacedKey modelKey = NamespacedKey.fromString(tpl.itemModel());
-                if (modelKey != null) {
-                    meta.setItemModel(modelKey);
+        }
+        var cmd = tpl.customModelData();
+        if (cmd != null && !cmd.isEmpty()) {
+            var original = base.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+            var model = CustomModelData.customModelData()
+                    .addFloats(cmd.floats())
+                    .addFlags(cmd.flags())
+                    .addStrings(cmd.strings());
+            for (Integer rgb : cmd.colors()) {
+                if (rgb != null) {
+                    model.addColor(org.bukkit.Color.fromRGB(rgb & 0xFFFFFF));
                 }
             }
-            if (tpl.customModelData() != null) {
-                var cmd = meta.getCustomModelDataComponent();
-                cmd.setFloats(List.of(tpl.customModelData().floatValue()));
-                meta.setCustomModelDataComponent(cmd);
+            if (original != null) {
+                if (cmd.floats().isEmpty()) model.addFloats(original.floats());
+                if (cmd.flags().isEmpty()) model.addFlags(original.flags());
+                if (cmd.strings().isEmpty()) model.addStrings(original.strings());
+                if (cmd.colors().isEmpty()) model.addColors(original.colors());
             }
-        });
+            base.setData(DataComponentTypes.CUSTOM_MODEL_DATA, model);
+        }
         base.editPersistentDataContainer(pdc -> {
             pdc.set(ChestProfile.CHEST_PROFILE_KEY, PersistentDataType.STRING, linkedProfile.id());
             pdc.set(ChestProfile.CHEST_TYPE_KEY, PersistentDataType.STRING, ChestType.LINKED_CHEST.name());
@@ -351,6 +370,18 @@ public final class ChestManager {
                         player,
                         "chest.limit-chunk-reached",
                         Placeholder.unparsed("max", String.valueOf(maxPerChunk))
+                );
+                return false;
+            }
+        }
+        com.aether.protection.RegionIdentity region = resolveRegion(placedLocation);
+        if (region != null) {
+            int effectiveRegionCap = resolveEffectiveRegionLimit(region, profile.sell().enabled());
+            if (effectiveRegionCap > 0 && countChestsInRegion(region) >= effectiveRegionCap) {
+                plugin.getMessageService().send(
+                        player,
+                        "chest.limit-region-reached",
+                        Placeholder.unparsed("max", String.valueOf(effectiveRegionCap))
                 );
                 return false;
             }
@@ -405,6 +436,36 @@ public final class ChestManager {
         return Math.max(0, resolved);
     }
 
+    public @Nullable com.aether.protection.RegionIdentity resolveRegion(@Nullable Location location) {
+        if (plugin == null || location == null || plugin.getRegionQuotaService() == null) {
+            return null;
+        }
+        return plugin.getRegionQuotaService().resolveRegion(location);
+    }
+
+    public int resolveEffectiveRegionLimit(@Nullable com.aether.protection.RegionIdentity region, boolean sellChest) {
+        int base = plugin != null && plugin.getPluginConfig() != null
+                ? plugin.getPluginConfig().limits().maxPerRegion()
+                : 0;
+        if (region == null || plugin == null || plugin.getRegionQuotaService() == null) {
+            return base;
+        }
+        var dynamic = plugin.getRegionQuotaService().resolveQuota(region, sellChest ? "sell_chest_slots" : "chest_slots");
+        if (dynamic.isPresent()) {
+            int val = dynamic.getAsInt();
+            return base > 0 ? Math.max(base, val) : val;
+        }
+        return base;
+    }
+
+    public int countChestsInRegion(@Nullable com.aether.protection.RegionIdentity region) {
+        if (region == null) {
+            return 0;
+        }
+        AtomicInteger cnt = regionChestCounts.get(region);
+        return cnt != null ? Math.max(0, cnt.get()) : 0;
+    }
+
     public int countPlayerTotalChests(UUID playerId) {
         if (playerId == null) {
             return 0;
@@ -439,6 +500,8 @@ public final class ChestManager {
 
     void resetOwnerIndex() {
         chestOwnerIndex.clear();
+        chestRegionIndex.clear();
+        regionChestCounts.clear();
         ownerChestCounters.clear();
         activeChestsByOwner.clear();
     }
@@ -458,16 +521,49 @@ public final class ChestManager {
             adjustOwnerCounter(ownerId, profileLower, 1);
             return new OwnerProfileRef(ownerId, profileLower);
         });
+        if (plugin != null && plugin.getRegionQuotaService() != null) {
+            Location loc = pos.toLocation();
+            com.aether.protection.RegionIdentity region = loc != null ? plugin.getRegionQuotaService().resolveRegion(loc) : null;
+            if (region != null) {
+                indexChestRegion(pos, region);
+            }
+        }
+        if (plugin != null) {
+            plugin.invalidatePlayerPlaceholders(ownerId);
+        }
+    }
+
+    void indexChestRegion(BlockPos pos, @Nullable com.aether.protection.RegionIdentity region) {
+        if (pos == null || region == null) {
+            return;
+        }
+        chestRegionIndex.compute(pos, (p, prev) -> {
+            if (region.equals(prev)) {
+                return prev;
+            }
+            if (prev != null) {
+                regionChestCounts.computeIfPresent(prev, (k, c) -> c.decrementAndGet() <= 0 ? null : c);
+            }
+            regionChestCounts.computeIfAbsent(region, k -> new AtomicInteger()).incrementAndGet();
+            return region;
+        });
     }
 
     void unindexChest(@Nullable BlockPos pos) {
         if (pos == null) {
             return;
         }
-        chestOwnerIndex.computeIfPresent(pos, (p, prev) -> {
-            adjustOwnerCounter(prev.ownerId(), prev.profileIdLower(), -1);
-            return null;
-        });
+        OwnerProfileRef removed = chestOwnerIndex.remove(pos);
+        if (removed != null) {
+            adjustOwnerCounter(removed.ownerId(), removed.profileIdLower(), -1);
+            if (plugin != null) {
+                plugin.invalidatePlayerPlaceholders(removed.ownerId());
+            }
+        }
+        com.aether.protection.RegionIdentity prevRegion = chestRegionIndex.remove(pos);
+        if (prevRegion != null) {
+            regionChestCounts.computeIfPresent(prevRegion, (k, c) -> c.decrementAndGet() <= 0 ? null : c);
+        }
     }
 
     void unindexWorld(String worldName) {
@@ -761,7 +857,7 @@ public final class ChestManager {
         registerActiveChest(linked);
         registerLinkedChild(parentPos, pos);
         linked.markDirty();
-        databaseService.saveBatchAsync(List.of(linked.createSnapshot()));
+        databaseService.saveNewChest(linked.createSnapshot());
 
         ResolvedBlockAppearance appearance = resolvePlacementBlockAppearance(linkedProfile, parent);
         activatePlacedChest(linked, location, appearance, playerYaw, playerPitch, blockAlreadyPlaced);
@@ -783,7 +879,7 @@ public final class ChestManager {
         registerActiveChest(linked);
         registerLinkedChild(parentPos, pos);
         linked.markDirty();
-        databaseService.saveBatchAsync(List.of(linked.createSnapshot()));
+        databaseService.saveNewChest(linked.createSnapshot());
         if (location.isChunkLoaded()) {
             linked.startTickTaskIfNeeded();
             plugin.getHologramService().onChestActivated(linked);
@@ -812,7 +908,7 @@ public final class ChestManager {
         AbstractAetherChest chest = instantiateChest(placer, placerName, pos, profile);
         registerActiveChest(chest);
         chest.markDirty();
-        databaseService.saveBatchAsync(List.of(chest.createSnapshot()));
+        databaseService.saveNewChest(chest.createSnapshot());
 
         ResolvedBlockAppearance appearance = resolvePlacementBlockAppearance(profile, null);
         activatePlacedChest(chest, location, appearance, playerYaw, playerPitch, blockAlreadyPlaced);
@@ -873,6 +969,7 @@ public final class ChestManager {
             boolean overrideWithItemProfile
     ) {
         BlockPos pos = BlockPos.of(location);
+        if (databaseService.isQuarantined(pos)) return null;
         AbstractAetherChest existing = activeChests.get(pos);
         if (existing == null) {
             synchronized (activationStripe(pos)) {
@@ -948,7 +1045,7 @@ public final class ChestManager {
         created.setCustomCarrier(true);
         registerActiveChest(created);
         created.markDirty();
-        databaseService.saveBatchAsync(List.of(created.createSnapshot()));
+        databaseService.saveNewChest(created.createSnapshot());
         if (location.isChunkLoaded()) {
             created.startTickTaskIfNeeded();
             plugin.getHologramService().onChestActivated(created);
@@ -961,6 +1058,7 @@ public final class ChestManager {
             return null;
         }
         BlockPos pos = BlockPos.of(location);
+        if (databaseService.isQuarantined(pos)) return null;
         AbstractAetherChest chest = activeChests.get(pos);
 
         if (chest == null) {
@@ -1013,13 +1111,69 @@ public final class ChestManager {
         if (chest != null && Bukkit.isOwnedByCurrentRegion(location)
                 && plugin.getCarrierBridge().isReadyForValidation()
                 && !isValidChestBlock(location.getBlock())) {
-            if (plugin.getPluginConfig().settings().autoRemoveOrphans()) {
-                removeChest(chest);
-            }
+            quarantineChest(chest);
             return null;
         }
 
         return chest;
+    }
+
+    private void quarantineChest(AbstractAetherChest chest) {
+        BlockPos position = chest.getPosition();
+        synchronized (activationStripe(position)) {
+            if (chest.isRemoved() || databaseService.isQuarantined(position)) return;
+            ChestSnapshot snapshot = chest.createSnapshot();
+            databaseService.quarantine(snapshot);
+            activeChests.remove(position, chest);
+            residentParents.remove(position, chest);
+            unregisterActiveOwnerChest(chest);
+            var chests = chestsByChunk.get(position.chunkKey());
+            if (chests != null) chests.remove(chest);
+            unloadedByChunk.computeIfAbsent(position.chunkKey(), ignored -> new ConcurrentHashMap<>())
+                    .put(position, UnloadedChestData.fromSnapshot(snapshot, chest.getProfile()));
+            closeViewersSafely(chest);
+            chest.markRemoved();
+            plugin.getHologramService().onChestRemoved(position);
+        }
+    }
+
+    public Map<BlockPos, Long> quarantined() { return databaseService.quarantined(); }
+
+    public void restoreQuarantined(BlockPos position, java.util.function.Consumer<Boolean> completion) {
+        Location location = position.toLocation();
+        if (location == null) {
+            completion.accept(false);
+            return;
+        }
+        plugin.getScheduler().runHereOrAtLocation(location, () -> {
+            if (!location.isChunkLoaded() || !isValidChestBlock(location.getBlock())) {
+                completion.accept(false);
+                return;
+            }
+            databaseService.restore(position).whenComplete((restored, error) ->
+                    plugin.getScheduler().runAtLocation(location, () -> {
+                        boolean ok = error == null && restored;
+                        if (ok) getChest(location);
+                        completion.accept(ok);
+                    }));
+        });
+    }
+
+    public java.util.concurrent.CompletableFuture<Long> purgeQuarantined(long cutoff) {
+        var pending = quarantined().entrySet().stream().filter(entry -> entry.getValue() <= cutoff)
+                .map(entry -> databaseService.purge(entry.getKey()).thenApply(removed -> {
+                    if (removed) {
+                        BlockPos position = entry.getKey();
+                        synchronized (activationStripe(position)) {
+                            var chunk = unloadedByChunk.get(position.chunkKey());
+                            if (chunk != null) chunk.remove(position);
+                            unindexChest(position);
+                        }
+                    }
+                    return removed;
+                })).toList();
+        return java.util.concurrent.CompletableFuture.allOf(pending.toArray(java.util.concurrent.CompletableFuture[]::new))
+                .thenApply(ignored -> pending.stream().filter(result -> result.join()).count());
     }
 
     public void removeChest(AbstractAetherChest chest) {
@@ -1156,6 +1310,10 @@ public final class ChestManager {
             Map<BlockPos, UnloadedChestData> unloaded = unloadedByChunk.remove(chunkKey);
             if (unloaded != null && !unloaded.isEmpty()) {
                 for (UnloadedChestData data : unloaded.values()) {
+                    if (databaseService.isQuarantined(data.position())) {
+                        unloadedByChunk.computeIfAbsent(chunkKey, ignored -> new ConcurrentHashMap<>()).put(data.position(), data);
+                        continue;
+                    }
                     if (data.linkState() == LinkState.PENDING_DESTROY) {
                         destroyPendingLinkedBlock(data.position(), data);
                         continue;
@@ -1212,13 +1370,7 @@ public final class ChestManager {
                     chest.startTickTaskIfNeeded();
                     plugin.getHologramService().onChestActivated(chest);
                 } else if (validateNonVanilla) {
-                    if (plugin.getPluginConfig().settings().autoRemoveOrphans()) {
-                        plugin.getLogger().info("Removing orphaned chest at " + chest.getPosition().serialize());
-                        removeChest(chest);
-                    } else {
-                        plugin.getLogger().warning("Detected missing block for chest at " + chest.getPosition().serialize()
-                                + " (auto-remove-orphans=false; preserving database record).");
-                    }
+                    quarantineChest(chest);
                 }
             }
         };

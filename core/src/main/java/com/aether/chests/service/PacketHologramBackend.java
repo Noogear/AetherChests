@@ -4,16 +4,23 @@ import com.aether.chests.api.model.HologramSpec;
 import com.aether.chests.util.ItemUtil;
 import com.aether.hologram.HologramDisplayOptions;
 import com.aether.hologram.HologramManager;
+import com.aether.hologram.AetherHologram;
 import com.aether.hologram.ItemHologram;
 import com.aether.hologram.RenderMode;
 import com.aether.hologram.TextHologram;
+import com.aether.packet.ParticleEmitter;
+import com.aether.chests.api.model.ParticleSpec;
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.protocol.player.User;
+import com.github.retrooper.packetevents.util.Vector3f;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -21,7 +28,18 @@ import java.util.UUID;
  */
 final class PacketHologramBackend {
 
-    private final HologramManager manager = new HologramManager();
+    private final HologramManager manager;
+    private final ParticleEmitter particleEmitter;
+
+    PacketHologramBackend(org.bukkit.plugin.Plugin plugin) {
+        manager = new HologramManager(new com.aether.packet.EntityIdAllocator(),
+                com.aether.packet.PacketDispatcher.sharedOrLocal(plugin));
+        particleEmitter = new ParticleEmitter(manager.dispatcher());
+    }
+
+    com.aether.packet.PaperChunkVisibilityBridge.Handle attach(org.bukkit.plugin.Plugin plugin) {
+        return manager.attach(plugin, com.aether.packet.PaperChunkVisibilityBridge.sharedOrLocal(plugin));
+    }
 
     boolean isAvailable() {
         var api = PacketEvents.getAPI();
@@ -96,6 +114,7 @@ final class PacketHologramBackend {
         if (nextText == null) {
             if (hologram.renderMode() != RenderMode.NONE) {
                 hologram.renderMode(RenderMode.NONE);
+                manager.refreshVisibility(hologram);
                 return true;
             }
             return false;
@@ -106,6 +125,7 @@ final class PacketHologramBackend {
         }
         hologram.setText(nextText, null);
         hologram.renderMode(RenderMode.NEARBY);
+        manager.refreshVisibility(hologram);
         return true;
     }
 
@@ -114,6 +134,7 @@ final class PacketHologramBackend {
             hologram.setBukkitItem(null, null);
             if (hologram.renderMode() != RenderMode.NONE) {
                 hologram.renderMode(RenderMode.NONE);
+                manager.refreshVisibility(hologram);
                 return true;
             }
             return false;
@@ -124,6 +145,7 @@ final class PacketHologramBackend {
         }
         hologram.setBukkitItem(nextItem, null);
         hologram.renderMode(RenderMode.NEARBY);
+        manager.refreshVisibility(hologram);
         return true;
     }
 
@@ -131,8 +153,14 @@ final class PacketHologramBackend {
         manager.unregister(id);
     }
 
-    void syncPlayer(Player player, Location location, int chunkRadius) {
-        manager.syncPlayer(player, location, chunkRadius);
+    void refreshVisibility(AetherHologram hologram) { manager.refreshVisibility(hologram); }
+
+    void configureVisibility(double distance) {
+        manager.configureVisibility(distance, 1.5, 3);
+    }
+
+    java.util.List<java.util.UUID> candidateViewers(String id) {
+        return manager.candidateViewers(id);
     }
 
     void removePlayer(UUID playerId) {
@@ -141,6 +169,36 @@ final class PacketHologramBackend {
 
     void clear() {
         manager.clear();
+    }
+
+    boolean emitParticles(String worldName, double x, double y, double z, double maxDistance, List<ParticleSpec> specs) {
+        if (!isAvailable()) {
+            return false;
+        }
+        for (int i = 0, len = specs.size(); i < len; i++) {
+            if (specs.get(i).particle().getDataType() != Void.class) {
+                return false;
+            }
+        }
+        Collection<User> viewers = manager.nearbyUsers(worldName, x, y, z, maxDistance);
+        if (viewers.isEmpty()) {
+            return true;
+        }
+        for (int i = 0, len = specs.size(); i < len; i++) {
+            ParticleSpec spec = specs.get(i);
+            float off = (float) spec.offset();
+            particleEmitter.emitSingle(
+                    viewers,
+                    spec.particle().name(),
+                    x,
+                    y,
+                    z,
+                    new Vector3f(off, off, off),
+                    0.01f,
+                    spec.count()
+            );
+        }
+        return true;
     }
 
     private static HologramDisplayOptions textOptions(HologramSpec spec, int interpolationTicks) {

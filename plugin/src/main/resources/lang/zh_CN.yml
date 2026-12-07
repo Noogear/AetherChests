@@ -1,6 +1,14 @@
-# AetherChests 简体中文语言配置（两级模块分节，支持 MiniMessage 与 <key> 占位符）
+# ==============================================================================
+# AetherChests 简体中文语言配置
+# 支持 MiniMessage 颜色格式与 <变量名> 占位符
+# 特殊标签说明：
+# - 消息开头加 <noprefix> 可省略全局前缀 prefix
+# - <btn_suggest:'命令':'悬停提示'>文本</btn_suggest> 点击后自动填充命令至聊天栏
+# - <btn_run:'命令':'悬停提示'>文本</btn_run> 点击后直接执行命令
+# ==============================================================================
 prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
+# 通用系统提示与状态词
 common:
   player-only: "<red>该命令仅限玩家在游戏内执行。"
   no-permission: "<red>你没有权限执行此操作。"
@@ -16,6 +24,7 @@ common:
   none: "无"
   unknown-owner: "未知"
 
+# 箱子放置、拆除、发放与上限提示
 chest:
   placed: "<green>已放置 <aqua><name></aqua>。"
   broken: "<yellow>已拆除 <white><name></white>。"
@@ -27,11 +36,13 @@ chest:
   world-blocked: "<red>当前世界不允许放置特殊箱子。"
   limit-player-reached: "<red>你放置的特殊箱子总数已达上限 (<yellow><max></yellow>)。"
   limit-chunk-reached: "<red>当前区块内的特殊箱子数量已达上限 (<yellow><max></yellow>)。"
+  limit-region-reached: "<red>当前空岛/领地内的特殊箱子数量已达上限 (<yellow><max></yellow>)。"
   limit-profile-reached: "<red>该类型特殊箱子的放置数量已达上限 (<yellow><max></yellow>)。"
   type-chest: "普通特殊箱"
   type-storage-unit: "无限存储单元"
   type-linked-chest: "链接箱"
 
+# 无限存储单元操作与统计提示
 storage:
   wrong-item: "<red>该存储单元已绑定 <white><item></white>，无法存入其他物品。"
   deposit-blocked: "<red>该物品被禁止存入此存储单元。"
@@ -46,6 +57,7 @@ storage:
   unlimited: "无限制"
   empty-item-name: "-"
 
+# 链接箱绑定、解绑与限制提示
 linked:
   unbound: "<red>该链接箱尚未绑定父箱，请手持并 <yellow>左键点击</yellow> 目标箱子进行绑定。"
   unbound-action: "<yellow>已解除手持链接箱的绑定。"
@@ -58,18 +70,22 @@ linked:
   distance-exceeded: "<red>距离父箱过远，最大允许距离为 <yellow><max></yellow> 格。"
   max-children-reached: "<red>该父箱已达最大子链接箱上限 (<yellow><max></yellow>)。"
 
+# 个人售卖收益播报开关提示
 notify:
   enabled: "<green>已开启自动售卖收益汇总提示。"
   disabled: "<yellow>已关闭自动售卖收益汇总提示。"
 
+# /ac status 运行状态输出
 status:
   header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests 运行状态</gradient> <dark_gray>──────"
   line: "<noprefix><gray>活跃箱子: <aqua><active></aqua> <dark_gray>| <gray>箱子模板: <yellow><profiles></yellow> <dark_gray>| <gray>数据库: <white><database></white> <dark_gray>| <gray>NMS: <green><nms></green>"
 
+# /ac list 箱子模板列表输出
 list:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>已加载箱子模板 (<count>)</gradient> <dark_gray>──────"
   entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
+# /ac info 箱子模板详情输出与字段名称
 info:
   header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>箱子模板详情: <id></gradient> <dark_gray>──────"
   line: "<noprefix><gray><key>: <white><value>"
@@ -84,19 +100,32 @@ info:
   label-suction: "自动吸取"
   label-particles: "粒子特效数量"
   label-hologram: "全息显示"
-  label-sell: "售卖模式 (接口)"
+  label-sell: "自动售卖"
   label-auto-collect: "破坏自动拾取"
   value-inherit-parent: "继承父箱"
   value-suction-chunk: "整区块"
   value-suction-radius: "半径"
 
+# 自动售卖状态、入账回执与周期收益汇总
 sell:
+  status-active: "<green>运行中"
+  status-tenant-sharing: "<aqua>租户分成运行中"
+  status-review-locked: "<red>售卖待管理员对账"
+  status-bank-full: "<red>金库已满 · 售卖暂停"
+  status-no-access: "<gold>当前空岛无机器运营权限"
+  receipt: "<green>售卖入账 <gray>· <yellow>金库 +<treasury> <gray>· <aqua>钱包 +<wallet>"
+  receipt-with-rent: "<green>售卖入账 <gray>· <yellow>金库 +<treasury> <gray>· <aqua>钱包 +<wallet> <gray>· <gold>场地租金 +<rent>"
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>自动售卖箱收益汇总</gradient> <dark_gray>──────"
   line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
   footer: "<dark_gray>└─ <gray>本周期总收益: <gold>+<total></gold>"
 
+# 命令帮助与子命令说明
 command:
   desc:
+    orphans-list: "列出隔离箱子"
+    orphans-tp: "传送至隔离箱坐标"
+    orphans-restore: "恢复隔离箱快照"
+    orphans-purge: "清除隔离箱记录"
     give: "给予目标玩家指定类型的特殊箱子"
     info: "查看指定箱子模板的详细配置参数"
     list: "列出所有已加载的特殊箱子模板"

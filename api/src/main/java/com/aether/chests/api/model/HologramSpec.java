@@ -88,7 +88,8 @@ public record HologramSpec(
             "{sales_window}", "<sales_window>",
             "{sales_exact}", "<sales_exact>",
             "{sales_items}", "<sales_items>",
-            "{sales_window_minutes}", "<sales_window_minutes>"
+            "{sales_window_minutes}", "<sales_window_minutes>",
+            "{status}", "<status>"
     };
     private static final String[] OWNER_TOKENS = {
             "{owner}", "<owner>",

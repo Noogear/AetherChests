@@ -16,7 +16,6 @@ import com.aether.chests.config.MainConfig;
 import com.aether.config.paper.MessageBundle;
 import com.aether.chests.config.PluginConfig;
 import com.aether.chests.hook.ChestCarrierBridge;
-import com.aether.chests.platform.NmsPlatformLoader;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.service.SuctionService;
 import com.aether.chests.storage.ChestSnapshot;
@@ -121,7 +120,7 @@ class AetherChestsUnitTest {
         Files.writeString(dataDir.resolve("config.yml"), """
                 database:
                   type: SQLITE
-                  prefix: test_
+                  table-prefix: test_
                   auto-save-interval-ticks: 600
                 settings:
                   compact-number-format: false
@@ -304,20 +303,6 @@ class AetherChestsUnitTest {
         assertTrue(negChunkBounds.contains(-32.0, 0.0, 32.0));
         assertFalse(negChunkBounds.contains(-16.0, 0.0, 32.0));
         assertFalse(negChunkBounds.contains(-32.0, 0.0, 48.0));
-    }
-
-    @Test
-    void platformLoaderRoutesMinecraftVersionsAcrossEras() {
-        assertEquals(List.of("v1_21_4"), NmsPlatformLoader.resolveGenerationCandidates("1.21.4"));
-        assertEquals(List.of("v1_21_4"), NmsPlatformLoader.resolveGenerationCandidates("1.21.5"));
-        assertEquals(List.of("v1_21_6", "v1_21_4"), NmsPlatformLoader.resolveGenerationCandidates("1.21.6"));
-        assertEquals(List.of("v1_21_6", "v1_21_4"), NmsPlatformLoader.resolveGenerationCandidates("1.21.8"));
-        assertEquals(List.of("v1_21_9", "v1_21_6"), NmsPlatformLoader.resolveGenerationCandidates("1.21.9"));
-        assertEquals(List.of("v1_21_9", "v1_21_6"), NmsPlatformLoader.resolveGenerationCandidates("1.21.11"));
-        assertEquals(List.of("v26_1"), NmsPlatformLoader.resolveGenerationCandidates("26.1.2"));
-        assertEquals(List.of("v26_1"), NmsPlatformLoader.resolveGenerationCandidates("26.2"));
-        assertEquals(List.of("v26_3"), NmsPlatformLoader.resolveGenerationCandidates("26.3"));
-        assertEquals(List.of("v26_3"), NmsPlatformLoader.resolveGenerationCandidates("26.4"));
     }
 
     @Test
@@ -1101,10 +1086,13 @@ class AetherChestsUnitTest {
         ConfigManager manager = PluginConfig.createConfigManager();
         record TestCommon(@com.aether.config.annotation.Default("denied") String noPermission, @com.aether.config.annotation.Default("reloaded") String reloadSuccess) {}
         record TestLang(String prefix, TestCommon common) {}
-        var msgHandle = manager.load(TestLang.class, dataDir.resolve("lang/zh_CN.yml"));
-        assertFalse(msgHandle.lastDiagnostics().isEmpty());
-        assertTrue(msgHandle.lastDiagnostics().formatAll().contains("no-permision"));
-        assertTrue(msgHandle.lastDiagnostics().formatAll().contains("no-permission"));
+        Path langPath = dataDir.resolve("lang/zh_CN.yml");
+        var rejected = assertThrows(com.aether.config.diagnostic.ConfigException.class,
+                () -> manager.load(TestLang.class, langPath));
+        assertTrue(rejected.getMessage().contains("no-permision"));
+        assertTrue(rejected.getMessage().contains("no-permission"));
+        Files.writeString(langPath, Files.readString(langPath).replace("  no-permision: 'typo'\n", ""));
+        var msgHandle = manager.load(TestLang.class, langPath);
 
         String patchedMsgYaml = Files.readString(dataDir.resolve("lang/zh_CN.yml"), StandardCharsets.UTF_8);
         assertTrue(patchedMsgYaml.contains("# Custom user header comment"));
@@ -1354,24 +1342,19 @@ class AetherChestsUnitTest {
                 res -> AetherChestsUnitTest.class.getClassLoader().getResourceAsStream(res),
                 logged
         );
-        assertEquals(0, java.math.BigDecimal.valueOf(100.0).compareTo(cfg.prices().prices().unitPrices().get(Material.DIAMOND)));
-        assertEquals(0, java.math.BigDecimal.valueOf(250.5).compareTo(cfg.prices().prices().customUnitPrices().get("craftengine:ruby")));
+        assertEquals(0, java.math.BigDecimal.valueOf(100.0).compareTo(cfg.prices().prices().vanillaPrices().get(Material.DIAMOND)));
+        assertEquals(0, java.math.BigDecimal.valueOf(250.5).compareTo(cfg.prices().prices().customPrices().get("craftengine:ruby")));
         assertTrue(logged.stream().noneMatch(msg -> msg.startsWith("WARNING:") || msg.startsWith("SEVERE:")),
                 () -> "Unexpected warnings loading custom item prices: " + logged);
 
         ItemMatcher customMatcher = ItemMatcher.compile(List.of("craftengine:ruby", "DIAMOND"));
         assertFalse(customMatcher.hasFiniteMaterialSet());
         assertTrue(customMatcher.matches(Material.DIAMOND));
-        try {
-            ItemMatcher.setCustomItemPredicate((stack, id) -> "craftengine:ruby".equalsIgnoreCase(id));
-            ItemMatcher onlyCustom = ItemMatcher.compile(List.of("craftengine:ruby"));
-            assertFalse(onlyCustom.matches(Material.STONE));
-            assertFalse(onlyCustom.matches((ItemStack) null));
-            ItemMatcher cmdMatcher = ItemMatcher.compile(List.of("DIAMOND_SWORD@1001"));
-            assertFalse(cmdMatcher.hasFiniteMaterialSet());
-            assertFalse(cmdMatcher.matches(Material.DIAMOND_SWORD));
-        } finally {
-            ItemMatcher.setCustomItemPredicate(null);
-        }
+        ItemMatcher onlyCustom = ItemMatcher.compile(List.of("craftengine:ruby"));
+        assertFalse(onlyCustom.matches(Material.STONE));
+        assertFalse(onlyCustom.matches((ItemStack) null));
+        ItemMatcher cmdMatcher = ItemMatcher.compile(List.of("DIAMOND_SWORD@1001"));
+        assertFalse(cmdMatcher.hasFiniteMaterialSet());
+        assertFalse(cmdMatcher.matches(Material.DIAMOND_SWORD));
     }
 }

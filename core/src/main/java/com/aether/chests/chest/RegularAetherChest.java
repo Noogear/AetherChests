@@ -8,7 +8,7 @@ import com.aether.chests.api.chest.RegularChest;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.HologramSpec;
 import com.aether.chests.platform.NativeItemTemplate;
-import com.aether.chests.platform.NmsPlatformBridge;
+import com.aether.chests.nms.impl.NativeChestPlatform;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
@@ -137,13 +137,13 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
                 .resolver(Placeholder.unparsed("pages", String.valueOf(totalPages)))
                 .build();
         if (pageIndex > 0) {
-            ItemStack prev = GuiItems.applyDisplayOverlay(new ItemStack(nav.prevMaterial()), nav.prevName(), List.of(), resolver);
+            ItemStack prev = GuiItems.applyDisplayOverlay(ItemStack.of(nav.prevMaterial()), nav.prevName(), List.of(), resolver);
             page.setBukkitItemSilently(usable + nav.prevSlot(), prev);
         }
-        ItemStack info = GuiItems.applyDisplayOverlay(new ItemStack(nav.infoMaterial()), nav.infoName(), nav.infoLore(), resolver);
+        ItemStack info = GuiItems.applyDisplayOverlay(ItemStack.of(nav.infoMaterial()), nav.infoName(), nav.infoLore(), resolver);
         page.setBukkitItemSilently(usable + nav.infoSlot(), info);
         if (pageIndex + 1 < totalPages) {
-            ItemStack next = GuiItems.applyDisplayOverlay(new ItemStack(nav.nextMaterial()), nav.nextName(), List.of(), resolver);
+            ItemStack next = GuiItems.applyDisplayOverlay(ItemStack.of(nav.nextMaterial()), nav.nextName(), List.of(), resolver);
             page.setBukkitItemSilently(usable + nav.nextSlot(), next);
         }
     }
@@ -222,6 +222,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
 
     @Override
     public void invalidateCapacityCache() {
+        super.invalidateCapacityCache();
         this.strictlyFull = false;
         this.hologramRevision++;
     }
@@ -273,12 +274,12 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         if (iconMode == HologramSpec.IconMode.FIXED) {
             Material fixedMat = profile.visuals().hologram().emptyIconMaterial();
             if (fixedMat != null && fixedMat.isItem()) {
-                primaryItem = new ItemStack(fixedMat);
+                primaryItem = ItemStack.of(fixedMat);
             } else if (profile.carrier().itemTemplate() != null) {
                 primaryItem = profile.carrier().itemTemplate().clone();
                 primaryItem.setAmount(1);
             } else {
-                primaryItem = new ItemStack(profile.carrier().itemMaterial());
+                primaryItem = ItemStack.of(profile.carrier().itemMaterial());
             }
         }
 
@@ -399,7 +400,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         if (items.length == 0 || isRemoved()) {
             return Collections.emptyMap();
         }
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         Map<Integer, ItemStack> remaining = new LinkedHashMap<>();
         boolean modified = false;
         boolean overflowed = false;
@@ -440,7 +441,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
      *
      * @return number of items actually absorbed (0 if chest pages are completely full)
      */
-    public int tryAddNativeSingle(Object nativeTemplateStack, int amount) {
+    public int tryAddNativeSingle(net.minecraft.world.item.ItemStack nativeTemplateStack, int amount) {
         if (isRemoved() || nativeTemplateStack == null || amount <= 0 || pages.isEmpty()) {
             return 0;
         }
@@ -454,13 +455,22 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         return absorbedTotal;
     }
 
-    private int insertAcrossPages(Object nativeTemplateStack, int amount) {
+    private int insertAcrossPages(net.minecraft.world.item.ItemStack nativeTemplateStack, int amount) {
         List<PageContainer> currentPages = this.pages;
         int remaining = amount;
         for (int p = 0, pLen = currentPages.size(); p < pLen && remaining > 0; p++) {
             remaining -= currentPages.get(p).tryInsertNativeStack(nativeTemplateStack, remaining);
         }
         return amount - remaining;
+    }
+
+    @Override
+    public int getUsablePageSize(int pageIndex) {
+        List<PageContainer> currentPages = this.pages;
+        if (pageIndex < 0 || pageIndex >= currentPages.size()) {
+            return 0;
+        }
+        return currentPages.get(pageIndex).getUsableSize();
     }
 
     public boolean consumeSlotForSale(
@@ -545,12 +555,12 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     }
 
     @Override
-    public Object getNativeAllItemsView() {
+    public net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> getNativeAllItemsView() {
         return plugin.getNmsBridge().copyAllPagesItemsView(this.pages);
     }
 
     @Override
-    public Object getNativeItem(int slot) {
+    public net.minecraft.world.item.ItemStack getNativeItem(int slot) {
         List<PageContainer> currentPages = this.pages;
         if (currentPages.isEmpty()) {
             return plugin.getNmsBridge().emptyNativeStack();
@@ -565,7 +575,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     }
 
     @Override
-    public void setNativeItem(int slot, Object nativeStack) {
+    public void setNativeItem(int slot, net.minecraft.world.item.ItemStack nativeStack) {
         List<PageContainer> currentPages = this.pages;
         if (currentPages.isEmpty()) {
             return;
@@ -577,10 +587,11 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
             return;
         }
         currentPages.get(pageIndex).setNativeSlot(localSlot, nativeStack);
+        bumpContentRevision();
     }
 
     @Override
-    public Object removeNativeItem(int slot, int amount) {
+    public net.minecraft.world.item.ItemStack removeNativeItem(int slot, int amount) {
         List<PageContainer> currentPages = this.pages;
         if (currentPages.isEmpty()) {
             return plugin.getNmsBridge().emptyNativeStack();
@@ -591,11 +602,12 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         if (pageIndex < 0 || pageIndex >= currentPages.size()) {
             return plugin.getNmsBridge().emptyNativeStack();
         }
+        bumpContentRevision();
         return currentPages.get(pageIndex).removeNativeSlot(localSlot, amount);
     }
 
     @Override
-    public Object removeNativeItemNoUpdate(int slot) {
+    public net.minecraft.world.item.ItemStack removeNativeItemNoUpdate(int slot) {
         List<PageContainer> currentPages = this.pages;
         if (currentPages.isEmpty()) {
             return plugin.getNmsBridge().emptyNativeStack();
@@ -606,6 +618,7 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
         if (pageIndex < 0 || pageIndex >= currentPages.size()) {
             return plugin.getNmsBridge().emptyNativeStack();
         }
+        bumpContentRevision();
         return currentPages.get(pageIndex).removeNativeSlotNoUpdate(localSlot);
     }
 
@@ -615,12 +628,12 @@ public final class RegularAetherChest extends AbstractAetherChest implements Reg
     }
 
     @Override
-    public boolean canPlaceNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir) {
+    public boolean canPlaceNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack nativeStack, @Nullable BlockFace dir) {
         return slot >= 0 && slot < getTotalSlotCount();
     }
 
     @Override
-    public boolean canTakeNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir) {
+    public boolean canTakeNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack nativeStack, @Nullable BlockFace dir) {
         return slot >= 0 && slot < getTotalSlotCount();
     }
 

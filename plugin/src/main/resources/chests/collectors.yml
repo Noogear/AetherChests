@@ -1,41 +1,77 @@
-# 自动收集箱模板 (CHEST)
+# ==============================================================================
+# 自动收集箱模板 (type: CHEST)
+# 新增模板：可在本文件 chests 下继续添加，或在 chests/ 目录（含子目录）新建 .yml 文件
+#          所有模板 ID 需保持全局唯一，保存后执行 /ac reload 即可生效
 # 标题占位符 (visuals.title): {page}, {pages}, {owner}, {placer}
 # 全息占位符 (visuals.hologram): {total_items}, {occupied_slots}, {owner}, {placer},
-#                               {sales_window}, {sales_exact}, {sales_items}, {sales_window_minutes}
+#                               {sales_window}, {sales_exact}, {sales_items},
+#                               {sales_window_minutes}, {status}
+# ==============================================================================
 
 chests:
   chunk_collector:
     type: CHEST
     carrier:
+      # 手持物品外观（支持原版材质或 'craftengine:命名空间:物品ID'）
       item:
         material: CHEST
         name: "<gradient:#f59e0b:#fbbf24>区块收集箱</gradient> <gray>(放置激活)"
         lore:
           - "<gray>自动吸取当前区块内的掉落物"
+      # 放置后的方块外观（支持 CHEST / TRAPPED_CHEST / BARREL，或 'craftengine:命名空间:方块ID'）
       block:
-        # 支持 CHEST / TRAPPED_CHEST / BARREL
         material: CHEST
+    # 容器容量配置
     storage:
+      # 单页行数（1~6，每行 9 格）
       rows: 6
+      # 总页数（大于 1 页时可配合 visuals.navigation-bar 开启底部翻页栏）
       pages: 1
+      # 可选：破坏箱子时是否将箱内物品打包保留在掉落的箱子物品中（默认 false）
+      # keep-contents-on-break: false
+    # 自动吸取掉落物配置
     suction:
+      # 是否开启自动吸取
       enabled: true
-      # chunk 为 true 时 X/Z 锁定当前区块，range.y 控制垂直吸取高度
+      # true = 水平 X/Z 锁定当前整个区块，仅用 range.y 控制垂直高度；false = 按下方 range 半径吸取
       chunk: true
+      # 吸取半径（范围 0~512 格；也可直接写单个整数表示三轴相同半径）
       range:
         x: 5
         y: 64
         z: 5
+      # 吸取白名单/黑名单（白名单非空时仅吸取匹配项；黑名单始终跳过）
+      # 匹配语法：原版材质名（DIAMOND）、通配符（*）、物品标签（#minecraft:logs）、
+      #          材质@自定义模型值（PAPER@1001）、自定义物品（craftengine:/ce:/itemsadder:/ia:/nexo:/oraxen:）
       whitelist: []
       blacklist:
         - BEDROCK
+      # 可选调优参数（省略或设为 0 时继承 config.yml 全局设置或不限制）：
+      # interval-ticks: 0        # 单独覆盖吸取扫描间隔（tick）
+      # max-items-per-cycle: 0   # 单次扫描最多吸取的掉落物实体数（0=不限）
+      # min-item-age-ticks: 0    # 掉落物至少落地多少 tick 后才允许吸取（防止秒吸玩家刚丢出的物品）
+    # 容器交互与红石开关
     interaction:
+      # 玩家破坏箱子时是否将箱子物品直接收入背包（背包满时掉地上）
       auto-collect: false
+      # 是否向相邻红石比较器输出容量信号
       has-signal: true
+      # 是否允许漏斗等向箱子输入物品
       allow-input: true
+      # 是否允许漏斗等从箱子抽取物品
       allow-output: true
+      # 可选权限与交互限制：
+      # linkable: true                  # 是否允许被链接箱绑定（默认 true）
+      # place-permission: ""            # 放置该箱子所需的自定义权限节点
+      # open-permission: ""             # 打开该箱子所需的自定义权限节点
+      # use-permission: ""              # 交互使用该箱子所需的自定义权限节点
+      # allow-input-faces: [UP, NORTH]  # 限定允许漏斗输入的方块方向面（UP/DOWN/NORTH/SOUTH/EAST/WEST/ALL）
+      # allow-output-faces: [DOWN]      # 限定允许漏斗输出的方块方向面
+    # 界面标题、粒子与悬浮全息配置
     visuals:
       title: "<gradient:#f59e0b:#fbbf24>区块收集箱</gradient>"
+      # 粒子特效：idle 为待机常驻粒子，open 为打开箱子时播放的粒子
+      # 每条包含 type（粒子名）、count（数量）、offset（扩散偏移半径）
       particles:
         idle:
           - type: FLAME
@@ -45,21 +81,27 @@ chests:
             count: 1
             offset: 0.35
         open: []
+      # 悬浮全息文字配置（需安装 PacketEvents 插件，未安装时自动隐藏）
       hologram:
         enabled: true
+        # 可选：单独覆盖全局刷新周期（tick）与可见距离（2~128 方块）
+        # refresh-interval-ticks: 20
+        # view-distance: 24.0
+        # 相对箱子中心的位置偏移（单位：方块）
         offset:
           x: 0.0
           y: 1.32
           z: 0.0
-        billboard: CENTER
-        text-scale: 0.85
-        line-width: 220
-        background-color: "#66000000"
-        text-opacity: 255
-        shadow: true
-        see-through: false
-        alignment: CENTER
-        view-range: 1.0
+        billboard: CENTER             # 朝向模式：CENTER / VERTICAL / HORIZONTAL / FIXED
+        text-scale: 0.85              # 文字缩放倍率
+        line-width: 220               # 单行最大像素宽度（超出自动换行）
+        background-color: "#66000000" # 背景色：#AARRGGBB / #RRGGBB / transparent
+        text-opacity: 255             # 文字不透明度（0~255，255 为完全不透明）
+        shadow: true                  # 是否启用文字阴影
+        see-through: false            # 是否允许隔墙透视显示
+        alignment: CENTER             # 对齐方式：CENTER / LEFT / RIGHT
+        view-range: 1.0               # 客户端渲染距离倍率（默认 1.0；服务端检测半径由 view-distance 控制）
+        # 可选悬浮物品图标（开启后可显示箱内物品，支持 mode: FIRST_ITEM / MOST_ABUNDANT / FIXED）
         icon:
           enabled: false
         lines:

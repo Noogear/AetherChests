@@ -28,46 +28,52 @@ import java.util.stream.Collectors;
  */
 @Header({
         "AetherChests 主配置文件",
-        "适配 Paper & Folia 1.21.4+ 现代化箱子插件",
-        "内置价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录"
+        "适配 Paper & Folia 26.3+ 的无限存储单元、自动吸取、自动售卖与链接箱插件",
+        "内置售卖价格表请查看 settings/prices.yml，箱子模板请查看 chests/ 目录"
 })
 @Version(value = 4, key = "config-version", autoBackup = true)
 public record MainConfig(
-        @Comment("插件默认语言（支持 zh_CN / en_US）")
+        @Comment("插件默认语言（内置 zh_CN / en_US，也可在 lang/ 目录放入自定义语言文件，填写不含 .yml 的文件名）")
         @Default("zh_CN")
         String locale,
 
-        @Comment("命令名、别名与描述配置（修改主命令或别名后需重启服务器生效）")
+        @Comment("命令名称、别名与发箱上限配置（修改 primary 或 aliases 后需重启服务器生效）")
         CommandSettings commands,
 
-        @Comment("数据库存储配置（支持 SQLITE / MYSQL / MARIADB / POSTGRESQL）")
+        @Comment("数据库存储配置（单服推荐默认 SQLite；跨服或大型服可改用 MySQL/MariaDB/PostgreSQL；修改类型或连接参数后需重启生效）")
         DatabaseConfig database,
 
         @Comment("全局运行参数")
         GeneralSettings settings,
 
-        @Comment("放置数量上限与世界过滤风控配置")
+        @Comment("放置数量上限与世界过滤风控")
         PlacementLimitSettings limits,
 
         @Comment("第三方联动开关")
         HooksSettings hooks,
 
-        @Comment("统一领地与空岛防破坏保护校验配置（aether-protection）")
+        @Comment("领地与空岛保护兼容检测配置（自动兼容主流领地/空岛插件，防止玩家在无权区域操作箱子）")
         ProtectionConfig protection,
 
         @Comment("CraftEngine 软依赖联动配置（修改 enabled 后需重启服务器生效）")
         CraftEngineSettings craftengine,
 
-        @Comment("PacketEvents 软依赖发包全息配置（未安装 PacketEvents 时自动禁用）")
+        @Comment("悬浮全息文字配置（需安装 PacketEvents 插件，未安装时自动关闭）")
         HologramSettings hologram,
 
         @Comment("链接箱配置")
         LinkedChestSettings linkedChest,
 
-        @Comment("数字简化与货币格式配置（影响存储单元与售卖收益播报）")
+        @Comment({
+                "数字简写与货币格式配置（统一应用于全息文字、界面与售卖收益播报；一旦自定义修改本节点任意项，将优先替代 settings.compact-number-format）",
+                "中文万/亿单位示例：locale 设为 \"zh_CN\"，compact-step 设为 10000，compact-suffixes 设为 [\"\", \"万\", \"亿\", \"兆\", \"京\"]，currency-symbol 设为 \"¥\""
+        })
         NumberFormatConfig numberFormat,
 
-        @Comment("交互与事件音效配置（格式: 音效名;音源;音量;音调，设为 none 静音/保持原版）")
+        @Comment({
+                "交互与事件音效配置（格式：音效名;音源;音量;音调，也可简写为 音效名;音量;音调；设为 none 静音或保留原版声音）",
+                "可用音源：MASTER / MUSIC / RECORD / WEATHER / BLOCK / HOSTILE / NEUTRAL / PLAYER / AMBIENT / VOICE；音量 >= 0.0，音调 0.0~2.0"
+        })
         SoundSettings sounds
 ) {
 
@@ -136,9 +142,13 @@ public record MainConfig(
     }
 
     public record CommandSettings(
+            @Comment("主命令名称（修改后需重启服务器生效）")
             @Default("aetherchests") String primary,
+            @Comment("命令别名列表（修改后需重启服务器生效）")
             List<String> aliases,
+            @Comment("命令帮助中显示的描述文本")
             @Default("AetherChests management command") String description,
+            @Comment("单次 give 命令最多可给予的箱子数量（范围 1~65536）")
             @Range(min = 1, max = 65536, clamp = true)
             @Default("2304") int maxGiveAmount
     ) {
@@ -160,23 +170,26 @@ public record MainConfig(
     }
 
     public record PlacementLimitSettings(
-            @Comment("世界过滤模式: BLACK_LIST / WHITE_LIST")
+            @Comment("世界过滤模式：BLACK_LIST（列表内世界禁止放置）/ WHITE_LIST（仅列表内世界允许放置）")
             @Default("BLACK_LIST") WorldFilterMode worldFilterMode,
-            @Comment("禁止或仅允许放置特殊箱子的世界名称列表（忽略大小写）")
+            @Comment("世界过滤生效的世界名称列表（忽略大小写）")
             List<String> worlds,
-            @Comment("每名玩家全局最多可放置的特殊箱子总数（0 表示不限；可通过 aetherchests.bypass.limit 绕过或 aetherchests.limit.<数量> 提升）")
+            @Comment("每名玩家全局最多可放置的特殊箱子总数（0 表示不限；拥有 aetherchests.bypass.limit 权限可绕过，也可通过 aetherchests.limit.<数量> 单独提升）")
             @Range(min = 0, max = 100000, clamp = true)
             @Default("0") int maxPerPlayer,
             @Comment("单个区块内最多可放置的特殊箱子总数（0 表示不限）")
             @Range(min = 0, max = 4096, clamp = true)
             @Default("0") int maxPerChunk,
-            @Comment("按箱子模板 ID 限制单名玩家放置上限（如 chunk_collector: 4）")
+            @Comment("单个领地/空岛内最多可放置的特殊箱子总数（0 表示不限；安装 AetherSky 时优先读取空岛升级树动态配额）")
+            @Range(min = 0, max = 100000, clamp = true)
+            @Default("0") int maxPerRegion,
+            @Comment("按箱子模板 ID 限制单名玩家的放置上限（0 或省略不限，示例：chunk_collector: 4）")
             Map<String, Integer> maxPerProfile,
-            @Comment("按权限节点映射的玩家全局放置上限（如 aetherchests.vip: 32）")
+            @Comment("按权限节点覆盖玩家全局放置上限（同时支持 aetherchests.limit.<数量> 数值权限节点，示例：\"aetherchests.vip\": 32）")
             Map<String, Integer> groups
     ) {
         public static final PlacementLimitSettings DEFAULT = new PlacementLimitSettings(
-                WorldFilterMode.BLACK_LIST, List.of(), 0, 0, Map.of(), Map.of()
+                WorldFilterMode.BLACK_LIST, List.of(), 0, 0, 0, Map.of(), Map.of()
         );
 
         public PlacementLimitSettings {
@@ -184,6 +197,7 @@ public record MainConfig(
             worlds = worlds == null ? List.of() : List.copyOf(worlds);
             if (maxPerPlayer < 0) maxPerPlayer = 0;
             if (maxPerChunk < 0) maxPerChunk = 0;
+            if (maxPerRegion < 0) maxPerRegion = 0;
             if (maxPerProfile == null || maxPerProfile.isEmpty()) {
                 maxPerProfile = Map.of();
             } else {
@@ -231,13 +245,13 @@ public record MainConfig(
     }
 
     public record HooksSettings(
-            @Comment("是否启用 Vault 经济存款联动")
+            @Comment("是否启用 Vault 经济插件联动（将自动售卖收益存入玩家账户）")
             @Default("true") boolean vaultEnabled,
-            @Comment("当 settings.sell-command 非空时，优先执行控制台命令而非 Vault 存款")
+            @Comment("当 settings.sell-command 非空时，是否优先执行控制台命令发奖而非通过 Vault 入账")
             @Default("false") boolean preferSellCommand,
             @Comment("是否注册 PlaceholderAPI 扩展变量（%aetherchests_*%）")
             @Default("true") boolean placeholderApiEnabled,
-            @Comment("是否在消息、GUI 与全息文本中解析外部 PlaceholderAPI 变量（%...%）")
+            @Comment("是否在消息、界面与悬浮全息文字中解析外部 PlaceholderAPI 变量（%...%）")
             @Default("true") boolean parseExternalPlaceholders
     ) {
         public static final HooksSettings DEFAULT = new HooksSettings(true, false, true, true);
@@ -265,7 +279,7 @@ public record MainConfig(
 
 
     public record GeneralSettings(
-            @Comment("吸取箱允许吸取的最大掉落物 pickupDelay（原版 32767 表示永久不可拾取）")
+            @Comment("吸取箱允许吸取的最大掉落物拾取延迟（tick，原版 32767 表示永久不可拾取，设 32766 可跳过展示用掉落物）")
             @Range(min = 0, max = 32767, clamp = true)
             @Default("32767")
             int maxPickupDelay,
@@ -275,29 +289,34 @@ public record MainConfig(
             @Default("-1")
             int maxStacksOnDrop,
 
-            @Comment("箱子被爆炸摧毁时，箱子物品本身掉落的概率（0~100）")
+            @Comment("箱子被爆炸摧毁时，箱子物品本身掉落的概率（0~100；仅在 explode-proof 为 false 时生效）")
             @Range(min = 0, max = 100, clamp = true)
             @Default("100")
             int explodeDropChance,
 
-            @Comment("数字缩写格式（统一应用于存储单元展示与售卖收益播报）")
+            @Comment("是否启用数字简写（如 1.2K，应用于存储单元展示与售卖收益播报；当 number-format 节点被自定义修改时，以 number-format 为准）")
             @Default("true")
             boolean compactNumberFormat,
 
-            @Comment("周期任务冷却间隔（单位：tick；默认 10 ticks = 0.5 秒）")
+            @Comment("自动吸取箱默认扫描间隔（单位：tick；默认 10 ticks = 0.5 秒，可在箱子模板单独覆盖）")
             @Range(min = 1, max = 72000, clamp = true)
             @Default("10")
             int suctionIntervalTicks,
 
+            @Comment("自动售卖箱默认扫描售卖间隔（单位：tick；默认 20 ticks = 1 秒，可在箱子模板单独覆盖）")
             @Range(min = 1, max = 72000, clamp = true)
             @Default("20")
             int sellIntervalTicks,
 
+            @Comment("箱子待机粒子特效刷新间隔（单位：tick；数值越大越省性能）")
             @Range(min = 1, max = 72000, clamp = true)
             @Default("5")
             int particleIntervalTicks,
 
-            @Comment("外部经济插件不支持或留空时的控制台售卖命令回退（支持 {player-name} 与 {price}，留空禁用）")
+            @Comment({
+                    "控制台售卖发奖命令（无外部经济插件时作为回退，或在 hooks.prefer-sell-command 为 true / 售卖箱 deposit-method 为 COMMAND 时使用；留空禁用）",
+                    "支持占位符：{player-name}, {player-uuid}, {price}, {item}, {amount}, {chest-id}, {world}, {x}, {y}, {z}"
+            })
             @Default("")
             String sellCommand,
 
@@ -306,7 +325,7 @@ public record MainConfig(
             @Default("12000")
             long sellNotifyIntervalTicks,
 
-            @Comment("物品堆叠插件联动（AUTO / DEFAULT / ROSESTACKER）")
+            @Comment("物品堆叠插件联动：AUTO = 自动检测并启用 RoseStacker（未安装则用原版）/ DEFAULT = 仅使用原版堆叠 / ROSESTACKER = 强制启用 RoseStacker")
             @Default("AUTO")
             StackerProviderType stackerProvider,
 
@@ -314,7 +333,7 @@ public record MainConfig(
             @Default("true")
             boolean detailedSellNotifier,
 
-            @Comment("是否允许在任意特殊箱子的六个邻格内再放置特殊箱子")
+            @Comment("是否允许在任意特殊箱子的六个邻格（上、下、前、后、左、右）内再放置特殊箱子（true 允许紧邻摆放且仍阻止合并大箱子；false 禁止紧邻放置）")
             @Default("true")
             boolean allowAdjacentSpecialChests,
 
@@ -323,7 +342,7 @@ public record MainConfig(
             @Default("64")
             int maxRawStacksPerTick,
 
-            @Comment("是否免疫 TNT/苦力怕/床等爆炸破坏")
+            @Comment("是否免疫 TNT/苦力怕/床等爆炸破坏（设为 true 时 explode-drop-chance 不生效）")
             @Default("false")
             boolean explodeProof,
 
@@ -339,11 +358,7 @@ public record MainConfig(
             @Default("false")
             boolean creativeDropsContents,
 
-            @Comment("区块加载发现方块丢失时是否自动永久删除数据库记录（关闭可防止数据包加载异常导致丢数据）")
-            @Default("false")
-            boolean autoRemoveOrphans,
-
-            @Comment("自动吸取掉落物时的粒子特效（格式: 粒子名;数量;偏移;速度，设为 none 禁用）")
+            @Comment("自动吸取掉落物时的粒子特效（格式：粒子名;数量;偏移;速度，设为 none 禁用）")
             @Default("CLOUD;2;0.05;0.01")
             ParticleSpec suctionParticle,
 
@@ -357,13 +372,13 @@ public record MainConfig(
             @Default("10")
             int maxSellNotifyLines,
 
-            @Comment("破坏非空无限存储单元时是否需要潜行防误触（默认 false）")
+            @Comment("破坏非空无限存储单元时是否需要潜行（Shift）防误触")
             @Default("false")
             boolean requireSneakBreakNonEmptyStorage
     ) {
         public static final GeneralSettings DEFAULT = new GeneralSettings(
                 32767, -1, 100, true, 10, 20, 5, "", 12000L, StackerProviderType.AUTO, true, true,
-                64, false, false, true, false, false,
+                64, false, false, true, false,
                 ParticleSpec.simple("CLOUD", 2, 0.05, 0.01), 0.0, 10, false
         );
 
@@ -390,6 +405,7 @@ public record MainConfig(
     }
 
     public record CraftEngineSettings(
+            @Comment("是否启用 CraftEngine 自定义物品与自定义方块联动（修改后需重启服务器生效）")
             @Default("true")
             boolean enabled
     ) {
@@ -397,30 +413,31 @@ public record MainConfig(
     }
 
     public record HologramSettings(
+            @Comment("是否启用悬浮全息文字（需安装 PacketEvents 插件，未安装时自动关闭）")
             @Default("true")
             boolean enabled,
 
-            @Comment("统一可见距离（单位：方块）")
+            @Comment("默认可见距离（单位：方块；可在各箱子模板的 visuals.hologram.view-distance 单独覆盖）")
             @Range(min = 2.0, max = 128.0, clamp = true)
             @Default("24.0")
             double viewDistance,
 
-            @Comment("玩家视野追踪扫描间隔（单位：tick）")
+            @Comment("玩家视野追踪扫描间隔（单位：tick，默认 10 ticks = 0.5 秒）")
             @Range(min = 1, max = 1200, clamp = true)
             @Default("10")
             int scanIntervalTicks,
 
-            @Comment("箱子模板未单独配置 refresh-interval-ticks 时的默认刷新周期（单位：tick）")
+            @Comment("箱子模板未单独配置 refresh-interval-ticks 时的默认刷新周期（单位：tick，默认 20 ticks = 1 秒）")
             @Range(min = 0, max = 72000, clamp = true)
             @Default("20")
             long defaultRefreshIntervalTicks,
 
-            @Comment("售卖箱最近销售额统计窗口（单位：秒）")
+            @Comment("售卖箱最近销售额统计窗口（单位：秒，默认 600 秒 = 10 分钟）")
             @Range(min = 10, max = 86400, clamp = true)
             @Default("600")
             int salesWindowSeconds,
 
-            @Comment("Display 实体客户端平滑插值时长（单位：tick，0 为禁用）")
+            @Comment("全息文字位置/内容变化的平滑过渡时长（tick，0 为禁用）")
             @Range(min = 0, max = 40, clamp = true)
             @Default("2")
             int interpolationTicks
@@ -449,15 +466,39 @@ public record MainConfig(
     }
 
 
+    public record BoundModelData(
+            List<Float> floats,
+            List<Boolean> flags,
+            List<String> strings,
+            List<Integer> colors
+    ) {
+        public BoundModelData {
+            floats = floats == null ? List.of() : List.copyOf(floats);
+            flags = flags == null ? List.of() : List.copyOf(flags);
+            strings = strings == null ? List.of() : List.copyOf(strings);
+            colors = colors == null ? List.of() : List.copyOf(colors);
+        }
+
+        public boolean isEmpty() {
+            return floats.isEmpty() && flags.isEmpty() && strings.isEmpty() && colors.isEmpty();
+        }
+    }
+
     public record BoundItemTemplate(
+            @Comment("已绑定状态下的物品名称")
             @Default("<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)")
             String name,
+            @Comment("已绑定状态下的物品 Lore 描述")
             List<String> lore,
+            @Comment("是否附加附魔发光效果")
             @Default("true")
             boolean glow,
+            @Comment("可选定制绑定态手持材质（留空继承原物品材质）")
             @Nullable String material,
+            @Comment("可选定制绑定态物品模型（留空继承原物品模型）")
             @Nullable String itemModel,
-            @Nullable Integer customModelData
+            @Comment("可选定制绑定态自定义模型值（留空继承原物品设置）")
+            @Nullable BoundModelData customModelData
     ) {
         public static final BoundItemTemplate DEFAULT = new BoundItemTemplate(
                 "<gradient:#a855f7:#ec4899>链接箱</gradient> <dark_gray>(<green>已绑定</green>)",
@@ -484,19 +525,19 @@ public record MainConfig(
     }
 
     public record LinkedChestSettings(
-            @Comment("父箱子被破坏时子链接箱的处理方式: INVALIDATE / DESTROY")
+            @Comment("父箱子被破坏时子链接箱的处理方式：INVALIDATE（原地失效）/ DESTROY（同步销毁）")
             @Default("INVALIDATE")
             LinkedChestBreakAction onParentBreak,
 
-            @Comment("是否仅允许父箱主人左键绑定/克隆链接箱")
+            @Comment("是否仅允许父箱主人绑定/克隆链接箱（操作方式由 bind-trigger 决定；拥有 aetherchests.bypass.owner 权限的管理员可绕过）")
             @Default("true")
             boolean ownerOnlyBind,
 
-            @Comment("左键绑定/克隆时是否同时校验父箱所在领地/空岛的容器访问权限")
+            @Comment("绑定/克隆链接箱时，是否同时校验父箱所在领地/空岛的容器访问权限（防失去领地权限后继续克隆）")
             @Default("true")
             boolean requireParentContainerPermission,
 
-            @Comment("是否仅允许父箱主人放置已绑定的链接箱")
+            @Comment("是否仅允许父箱主人放置已绑定的链接箱（与目标地点领地/空岛建造权限同时生效）")
             @Default("true")
             boolean ownerOnlyPlace,
 
@@ -514,22 +555,22 @@ public record MainConfig(
             @Default("true")
             boolean allowCrossWorld,
 
-            @Comment("on-parent-break 为 DESTROY 时，自动销毁的子链接箱是否掉落未绑定物品")
+            @Comment("仅当 on-parent-break 为 DESTROY 时生效：自动销毁的子链接箱是否掉落未绑定物品")
             @Default("true")
             boolean dropOnDestroy,
 
-            @Comment("左键绑定父箱后，手中已绑定链接箱物品的名称、Lore 与发光配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）")
+            @Comment("绑定父箱后（由 bind-trigger 触发），手中已绑定链接箱物品的展示配置（支持 {parent_name} {owner} {parent_owner} {world} {x} {y} {z}）")
             BoundItemTemplate boundItem,
 
-            @Comment("触发绑定父箱的操作方式: LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE")
+            @Comment("手持链接箱点击父箱触发绑定的操作方式：LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE")
             @Default("LEFT_CLICK")
             BindTrigger bindTrigger,
 
-            @Comment("手持有链接物品触发解绑的操作方式: SNEAK_LEFT_CLICK / LEFT_CLICK / RIGHT_CLICK / SNEAK_RIGHT_CLICK / NONE")
+            @Comment("手持已绑定链接箱触发解绑的操作方式：LEFT_CLICK / RIGHT_CLICK / SNEAK_LEFT_CLICK / SNEAK_RIGHT_CLICK / NONE")
             @Default("NONE")
             BindTrigger unbindTrigger,
 
-            @Comment("是否允许对已绑定链接箱重新指向其他父箱（需配合 bindTrigger 或 unbindTrigger 使用）")
+            @Comment("是否允许对已绑定链接箱重新指向其他父箱（需配合 bind-trigger 或 unbind-trigger 使用）")
             @Default("true")
             boolean allowRebind
     ) {
@@ -561,17 +602,29 @@ public record MainConfig(
     }
 
     public record SoundSettings(
+            @Comment("放置特殊箱子时播放的音效")
             @Default("none") SoundSpec chestPlace,
+            @Comment("破坏特殊箱子时播放的音效")
             @Default("none") SoundSpec chestBreak,
+            @Comment("链接箱成功绑定父箱时播放的音效")
             @Default("entity.experience_orb.pickup;PLAYER;0.8;1.2") SoundSpec linkBind,
+            @Comment("链接箱解除绑定时播放的音效")
             @Default("block.lever.click;PLAYER;0.8;0.8") SoundSpec linkUnbind,
+            @Comment("向存储单元存入物品时播放的音效")
             @Default("none") SoundSpec storageDeposit,
+            @Comment("从存储单元取出物品时播放的音效")
             @Default("none") SoundSpec storageWithdraw,
+            @Comment("向已绑定物品的存储单元放入其他物品被拒绝时的提示音效")
             @Default("entity.villager.no;PLAYER;0.7;1.0") SoundSpec storageWrongItem,
+            @Comment("存储单元已满无法继续存入时的提示音效")
             @Default("block.note_block.bass;PLAYER;0.7;0.8") SoundSpec storageFull,
+            @Comment("多页箱子翻页时的提示音效")
             @Default("ui.button.click;PLAYER;0.6;1.2") SoundSpec pageTurn,
+            @Comment("自动售卖箱成功售出物品时播放的音效")
             @Default("none") SoundSpec autoSell,
+            @Comment("打开特殊箱子界面时播放的音效")
             @Default("none") SoundSpec chestOpen,
+            @Comment("关闭特殊箱子界面时播放的音效")
             @Default("none") SoundSpec chestClose
     ) {
         public static final SoundSettings DEFAULT = new SoundSettings(

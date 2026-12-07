@@ -34,7 +34,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -48,7 +47,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Packet-based chest hologram orchestrator backed by AetherLib's {@code aether-hologram}
@@ -56,18 +54,18 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class HologramService {
 
-    private static final double MOVE_PRUNE_THRESHOLD_SQ = 0.25;
 
     private final @Nullable AetherChestsPlugin plugin;
     private volatile @Nullable PacketHologramBackend backend;
 
     private final Map<BlockPos, ChestHologramEntry> entriesByPos = new ConcurrentHashMap<>();
-    private final Map<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entriesByChunk = new ConcurrentHashMap<>();
-    private final Map<UUID, PlayerScanTask> playerTasks = new ConcurrentHashMap<>();
+    private final Map<String, ConcurrentHashMap<Long, CopyOnWriteArrayList<ChestHologramEntry>>> entriesByWorldChunk = new ConcurrentHashMap<>();
+    private final java.util.Set<ChestHologramEntry> dynamicEntries = ConcurrentHashMap.newKeySet();
+    private @Nullable ScheduledTask refreshTask;
+    private @Nullable com.aether.packet.PaperChunkVisibilityBridge.Handle chunkSubscription;
     private final Map<Material, ItemStack> emptyIconTemplates = new ConcurrentHashMap<>();
     private final Object registryLock = new Object();
     private volatile double maxEntryViewDistance = 0.0;
-    private final AtomicLong topologyVersion = new AtomicLong(0L);
 
     private volatile boolean active = false;
     private volatile MainConfig.HologramSettings hologramConfig = MainConfig.HologramSettings.DEFAULT;
@@ -83,7 +81,7 @@ public final class HologramService {
             return null;
         }
         try {
-            PacketHologramBackend created = new PacketHologramBackend();
+            PacketHologramBackend created = new PacketHologramBackend(plugin);
             if (created.isAvailable()) {
                 plugin.getLogger().info("Hooked PacketEvents via aether-hologram for chest holograms.");
                 return created;
@@ -102,6 +100,14 @@ public final class HologramService {
 
     public boolean isActive() {
         return active;
+    }
+
+    public boolean emitPacketParticles(String worldName, double x, double y, double z, List<com.aether.chests.api.model.ParticleSpec> specs) {
+        if (!active || worldName == null || specs == null || specs.isEmpty()) {
+            return false;
+        }
+        PacketHologramBackend b = this.backend;
+        return b != null && b.emitParticles(worldName, x, y, z, 32.0, specs);
     }
 
     public MainConfig.HologramSettings getHologramConfig() {
@@ -125,25 +131,45 @@ public final class HologramService {
         if (!listenerRegistered) {
             Bukkit.getPluginManager().registerEvents(new Listener() {
                 @EventHandler(priority = EventPriority.MONITOR)
-                public void onJoin(PlayerJoinEvent event) {
-                    onPlayerJoin(event.getPlayer());
-                }
-
-                @EventHandler(priority = EventPriority.MONITOR)
                 public void onQuit(PlayerQuitEvent event) {
                     onPlayerQuit(event.getPlayer());
                 }
             }, plugin);
             listenerRegistered = true;
         }
+        PacketHologramBackend activeBackend = this.backend;
+        if (activeBackend == null) return;
+        maxEntryViewDistance = cfg.viewDistance();
+        activeBackend.configureVisibility(maxEntryViewDistance);
+        chunkSubscription = activeBackend.attach(plugin);
         for (AetherChest chest : plugin.getChestManager().getActiveChests()) {
-            if (chest instanceof AbstractAetherChest abs && !abs.isRemoved()) {
-                onChestActivated(abs);
+            if (chest instanceof AbstractAetherChest abs && !abs.isRemoved()) onChestActivated(abs);
+        }
+        long period = Math.max(1, cfg.scanIntervalTicks()) * 50L;
+        var spatial = com.aether.runtime.spatial.AsyncSpatialEngine.sharedOrLocal(plugin);
+        refreshTask = plugin.getScheduler().runAsyncTimer(task -> {
+            if (!active) return;
+            long now = System.currentTimeMillis();
+            for (var entry : dynamicEntries) {
+                if (entry.removed) continue;
+                var viewers = activeBackend.candidateViewers(entry.textId);
+                if (viewers.isEmpty()) continue;
+                boolean external = entry.activeExternalBackend() != null;
+                if (!external) {
+                    PlaceholderEvalScope.run(() -> {
+                        entry.evaluateIfNeeded(activeBackend, null, now);
+                    });
+                }
+                if (entry.viewerScoped || external) {
+                    for (UUID id : viewers) spatial.runOnPlayer(plugin, id, player -> {
+                        PlaceholderEvalScope.run(() -> {
+                            if (external) entry.evaluateIfNeeded(activeBackend, player, now);
+                            else entry.refreshViewer(activeBackend, player);
+                        });
+                    }, () -> {});
+                }
             }
-        }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            onPlayerJoin(player);
-        }
+        }, period, period, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     public void reload() {
@@ -159,17 +185,22 @@ public final class HologramService {
     }
 
     private void shutdownRuntimeState() {
-        for (PlayerScanTask task : List.copyOf(playerTasks.values())) {
-            task.cancel();
+        if (refreshTask != null) {
+            refreshTask.cancel();
+            refreshTask = null;
         }
-        playerTasks.clear();
+        if (chunkSubscription != null) {
+            chunkSubscription.close();
+            chunkSubscription = null;
+        }
         synchronized (registryLock) {
             for (ChestHologramEntry entry : entriesByPos.values()) {
                 entry.removed = true;
             }
+            dynamicEntries.clear();
             entriesByPos.clear();
-            entriesByChunk.clear();
-            topologyVersion.incrementAndGet();
+            entriesByWorldChunk.clear();
+
         }
         PacketHologramBackend b = this.backend;
         if (b != null) {
@@ -177,47 +208,11 @@ public final class HologramService {
         }
     }
 
-    public void onPlayerJoin(Player player) {
-        if (!active || plugin == null || player == null || !player.isOnline()) {
-            return;
-        }
-        UUID uuid = player.getUniqueId();
-        PlayerScanTask existing = playerTasks.remove(uuid);
-        if (existing != null) {
-            existing.cancel();
-        }
-        PlayerScanTask scan = new PlayerScanTask(player);
-        playerTasks.put(uuid, scan);
-        int scanTicks = Math.max(1, hologramConfig.scanIntervalTicks());
-        ScheduledTask scheduled = plugin.getScheduler().runForEntityTimer(
-                player,
-                t -> scan.tick(),
-                () -> {
-                    playerTasks.remove(uuid, scan);
-                    PacketHologramBackend b = this.backend;
-                    if (b != null) {
-                        b.removePlayer(uuid);
-                    }
-                },
-                1L,
-                scanTicks
-        );
-        if (scheduled == null) {
-            playerTasks.remove(uuid, scan);
-            return;
-        }
-        scan.task = scheduled;
-    }
-
     public void onPlayerQuit(Player player) {
         if (player == null) {
             return;
         }
         UUID uuid = player.getUniqueId();
-        PlayerScanTask existing = playerTasks.remove(uuid);
-        if (existing != null) {
-            existing.cancel();
-        }
         PacketHologramBackend b = this.backend;
         if (b != null) {
             b.removePlayer(uuid);
@@ -274,13 +269,17 @@ public final class HologramService {
 
         ChestHologramEntry created = new ChestHologramEntry(this, b, chest, spec, hologramConfig);
         double entryDist = created.effectiveViewDistance(hologramConfig);
-        if (entryDist > maxEntryViewDistance) {
-            maxEntryViewDistance = entryDist;
-        }
         synchronized (registryLock) {
+            if (entryDist > maxEntryViewDistance) {
+                maxEntryViewDistance = entryDist;
+                b.configureVisibility(entryDist);
+            }
             entriesByPos.put(pos, created);
-            entriesByChunk.computeIfAbsent(pos.chunkKey(), ignored -> new CopyOnWriteArrayList<>()).add(created);
-            topologyVersion.incrementAndGet();
+            addToChunkBucketLocked(pos, created);
+            if (!created.pureStatic) {
+                dynamicEntries.add(created);
+            }
+
         }
     }
 
@@ -295,7 +294,7 @@ public final class HologramService {
                 return;
             }
             removeFromChunkBucketLocked(pos.chunkKey(), removed);
-            topologyVersion.incrementAndGet();
+
         }
         PacketHologramBackend b = this.backend;
         if (b != null) {
@@ -309,14 +308,23 @@ public final class HologramService {
         }
         CopyOnWriteArrayList<ChestHologramEntry> bucket;
         synchronized (registryLock) {
-            bucket = entriesByChunk.remove(chunkKey);
+            ConcurrentHashMap<Long, CopyOnWriteArrayList<ChestHologramEntry>> worldMap =
+                    entriesByWorldChunk.get(worldKey(chunkKey.worldName()));
+            if (worldMap == null) {
+                return;
+            }
+            bucket = worldMap.remove(packChunk(chunkKey.chunkX(), chunkKey.chunkZ()));
             if (bucket == null || bucket.isEmpty()) {
                 return;
             }
+            if (worldMap.isEmpty()) {
+                entriesByWorldChunk.remove(worldKey(chunkKey.worldName()), worldMap);
+            }
             for (int i = 0, len = bucket.size(); i < len; i++) {
                 entriesByPos.remove(bucket.get(i).pos);
+                dynamicEntries.remove(bucket.get(i));
             }
-            topologyVersion.incrementAndGet();
+
         }
         PacketHologramBackend b = this.backend;
         if (b != null) {
@@ -332,25 +340,19 @@ public final class HologramService {
         }
         List<ChestHologramEntry> removedList = null;
         synchronized (registryLock) {
-            for (Iterator<Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>>> it = entriesByChunk.entrySet().iterator();
-                 it.hasNext(); ) {
-                Map.Entry<ChunkKey, CopyOnWriteArrayList<ChestHologramEntry>> entry = it.next();
-                if (!worldName.equalsIgnoreCase(entry.getKey().worldName())) {
-                    continue;
+            ConcurrentHashMap<Long, CopyOnWriteArrayList<ChestHologramEntry>> worldMap =
+                    entriesByWorldChunk.remove(worldKey(worldName));
+            if (worldMap != null && !worldMap.isEmpty()) {
+                removedList = new java.util.ArrayList<>();
+                for (CopyOnWriteArrayList<ChestHologramEntry> bucket : worldMap.values()) {
+                    for (int i = 0, len = bucket.size(); i < len; i++) {
+                        ChestHologramEntry he = bucket.get(i);
+                        entriesByPos.remove(he.pos);
+                        dynamicEntries.remove(he);
+                        removedList.add(he);
+                    }
                 }
-                CopyOnWriteArrayList<ChestHologramEntry> bucket = entry.getValue();
-                it.remove();
-                if (removedList == null) {
-                    removedList = new java.util.ArrayList<>(bucket.size());
-                }
-                for (int i = 0, len = bucket.size(); i < len; i++) {
-                    ChestHologramEntry he = bucket.get(i);
-                    entriesByPos.remove(he.pos);
-                    removedList.add(he);
-                }
-            }
-            if (removedList != null) {
-                topologyVersion.incrementAndGet();
+
             }
         }
         PacketHologramBackend b = this.backend;
@@ -361,14 +363,39 @@ public final class HologramService {
         }
     }
 
+    private void addToChunkBucketLocked(BlockPos pos, ChestHologramEntry entry) {
+        entriesByWorldChunk
+                .computeIfAbsent(worldKey(pos.world()), ignored -> new ConcurrentHashMap<>())
+                .computeIfAbsent(packChunk(pos.x() >> 4, pos.z() >> 4), ignored -> new CopyOnWriteArrayList<>())
+                .add(entry);
+    }
+
     private void removeFromChunkBucketLocked(ChunkKey chunkKey, ChestHologramEntry entry) {
-        CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(chunkKey);
+        dynamicEntries.remove(entry);
+        String wKey = worldKey(chunkKey.worldName());
+        ConcurrentHashMap<Long, CopyOnWriteArrayList<ChestHologramEntry>> worldMap = entriesByWorldChunk.get(wKey);
+        if (worldMap == null) {
+            return;
+        }
+        long cKey = packChunk(chunkKey.chunkX(), chunkKey.chunkZ());
+        CopyOnWriteArrayList<ChestHologramEntry> bucket = worldMap.get(cKey);
         if (bucket != null) {
             bucket.remove(entry);
             if (bucket.isEmpty()) {
-                entriesByChunk.remove(chunkKey, bucket);
+                worldMap.remove(cKey, bucket);
+                if (worldMap.isEmpty()) {
+                    entriesByWorldChunk.remove(wKey, worldMap);
+                }
             }
         }
+    }
+
+    private static String worldKey(String worldName) {
+        return worldName.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static long packChunk(int chunkX, int chunkZ) {
+        return (((long) chunkX) << 32) | (chunkZ & 0xFFFFFFFFL);
     }
 
     private @Nullable HologramSpec resolveEffectiveSpec(AbstractAetherChest chest) {
@@ -482,104 +509,9 @@ public final class HologramService {
             ChestHologramEntry.addRegularContainerResolvers(builder, plugin, compact, empty, totalItems, occupiedSlots);
         }
         if (spec.salesPlaceholders()) {
-            ChestHologramEntry.addSalesResolvers(builder, plugin, cfg, curSalesScaled, curSalesItems, compact);
+            ChestHologramEntry.addSalesResolvers(builder, plugin, cfg, curSalesScaled, curSalesItems, compact, null);
         }
         return builder.build();
-    }
-
-    private final class PlayerScanTask {
-
-        private final Player player;
-        @Nullable ScheduledTask task;
-        private @Nullable String lastWorld;
-        private double lastX;
-        private double lastY;
-        private double lastZ;
-        private long lastTopologyVersion = -1L;
-
-        PlayerScanTask(Player player) {
-            this.player = player;
-        }
-
-        void tick() {
-            PacketHologramBackend b = backend;
-            if (!active || b == null || !player.isOnline()) {
-                cancel();
-                return;
-            }
-            Location loc = player.getLocation();
-            World world = loc.getWorld();
-            if (world == null) {
-                return;
-            }
-
-            String worldName = world.getName();
-            double px = loc.getX();
-            double py = loc.getY();
-            double pz = loc.getZ();
-            int pcx = ((int) Math.floor(px)) >> 4;
-            int pcz = ((int) Math.floor(pz)) >> 4;
-            MainConfig.HologramSettings cfg = hologramConfig;
-            double maxDist = Math.max(cfg.viewDistance(), maxEntryViewDistance);
-            int chunkRadius = Math.max(cfg.chunkRadius(), (int) Math.ceil(maxDist / 16.0));
-            double defaultDistSq = cfg.viewDistanceSq();
-            long nowMs = System.currentTimeMillis();
-
-            try (PlaceholderEvalScope ignored = PlaceholderEvalScope.open()) {
-                for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
-                    int cx = pcx + dx;
-                    for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                        CopyOnWriteArrayList<ChestHologramEntry> bucket = entriesByChunk.get(new ChunkKey(worldName, cx, pcz + dz));
-                        if (bucket == null || bucket.isEmpty()) {
-                            continue;
-                        }
-                        for (int i = 0, len = bucket.size(); i < len; i++) {
-                            ChestHologramEntry entry = bucket.get(i);
-                            if (entry.removed || entry.pureStatic) {
-                                continue;
-                            }
-                            double ddx = entry.centerX - px;
-                            double ddy = entry.centerY - py;
-                            double ddz = entry.centerZ - pz;
-                            double entryDist = entry.spec.viewDistance() > 0.0 ? entry.spec.viewDistance() : -1.0;
-                            double limitSq = entryDist > 0.0 ? (entryDist * entryDist) : defaultDistSq;
-                            if ((ddx * ddx + ddy * ddy + ddz * ddz) <= limitSq) {
-                                entry.evaluateIfNeeded(b, player, nowMs);
-                            }
-                        }
-                    }
-                }
-
-                long curTopology = topologyVersion.get();
-                boolean needsSpatialSync = lastWorld == null
-                        || curTopology != lastTopologyVersion
-                        || !worldName.equals(lastWorld)
-                        || distSq(px, py, pz, lastX, lastY, lastZ) >= MOVE_PRUNE_THRESHOLD_SQ;
-
-                if (needsSpatialSync) {
-                    this.lastWorld = worldName;
-                    this.lastX = px;
-                    this.lastY = py;
-                    this.lastZ = pz;
-                    this.lastTopologyVersion = curTopology;
-                    b.syncPlayer(player, loc, chunkRadius);
-                }
-            }
-        }
-
-        void cancel() {
-            if (task != null) {
-                task.cancel();
-                task = null;
-            }
-        }
-
-        private static double distSq(double x1, double y1, double z1, double x2, double y2, double z2) {
-            double dx = x1 - x2;
-            double dy = y1 - y2;
-            double dz = z1 - z2;
-            return dx * dx + dy * dy + dz * dz;
-        }
     }
 
     private static final class ChestHologramEntry {
@@ -634,6 +566,7 @@ public final class HologramService {
         long lastSourceVersion = Long.MIN_VALUE;
         long lastSalesScaled = Long.MIN_VALUE;
         long lastSalesItems = Long.MIN_VALUE;
+        @Nullable String lastAutoSellStatus;
         @Nullable String lastOwnerName;
         @Nullable ItemStack lastBukkitIconTemplate;
         boolean lastIconWasEmptyFallback = false;
@@ -712,6 +645,10 @@ public final class HologramService {
                 this.iconHologram = null;
             }
 
+            if (this.pureStatic && viewDist >= 32) {
+                this.textHologram.visibilityMode(com.aether.packet.VisibilityMode.CHUNK_ONLY);
+                backend.refreshVisibility(this.textHologram);
+            }
             if (this.viewerScoped) {
                 this.textHologram.setTextProvider(this::renderForViewer);
             }
@@ -800,7 +737,11 @@ public final class HologramService {
                     }
                 }
             }
-            if (viewerScoped && viewer != null && textHologram.renderMode() == RenderMode.NEARBY) {
+            if (viewer != null) refreshViewer(backend, viewer);
+        }
+
+        void refreshViewer(PacketHologramBackend backend, Player viewer) {
+            if (!removed && viewerScoped && textHologram.renderMode() == RenderMode.NEARBY) {
                 textHologram.refreshDynamicForViewer(viewer, backend.dispatcher());
             }
         }
@@ -828,16 +769,13 @@ public final class HologramService {
                     }
                     lastOwnerName = ownerName;
                     lastStateKind = STATE_INVALIDATED;
-                    boolean flipped = clearIconLocked(backend);
+                    clearIconLocked(backend);
                     TagResolver.Builder builder = TagResolver.builder();
                     addOwnerResolvers(builder, chest, chest, ownerName);
                     publishViewerSnapshot(activeTpl, targetLines, builder.build(), owner);
                     if (textHologram.renderMode() != RenderMode.NEARBY) {
                         textHologram.renderMode(RenderMode.NEARBY);
-                        flipped = true;
-                    }
-                    if (flipped) {
-                        service.topologyVersion.incrementAndGet();
+                        backend.refreshVisibility(textHologram);
                     }
                     return;
                 }
@@ -854,7 +792,7 @@ public final class HologramService {
                 lastStateKind = STATE_INVALIDATED;
                 lastExternalValues = nextExtVals;
                 lastExternalEvaluated = extBackend != null && !activeTpl.isStatic();
-                boolean flipped = clearIconLocked(backend);
+                clearIconLocked(backend);
 
                 Component nextText;
                 if (staticInvalidatedComponent != null) {
@@ -866,9 +804,7 @@ public final class HologramService {
                     addOwnerResolvers(builder, chest, chest, ownerName);
                     nextText = renderLines(activeTpl, nextExtVals, targetLines, builder.build(), extBackend, owner, null);
                 }
-                if (backend.updateText(textHologram, nextText) || flipped) {
-                    service.topologyVersion.incrementAndGet();
-                }
+                backend.updateText(textHologram, nextText);
                 return;
             }
 
@@ -918,15 +854,14 @@ public final class HologramService {
                 lastOwnerName = ownerName;
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
-                boolean flipped = spec.iconEnabled() && updateIconLocked(backend, empty ? null : view.storedTemplate());
-                boolean renderedFlipped = updateContainerTextLocked(
+                if (spec.iconEnabled()) {
+                    updateIconLocked(backend, empty ? null : view.storedTemplate());
+                }
+                updateContainerTextLocked(
                         backend, backing, cfg, compact, true, empty,
                         view.maxAmount(), empty ? null : view.storedTemplate(), empty ? null : view.amount(),
                         0L, 1, ownerName, curSalesScaled, curSalesItems, extBackend
                 );
-                if (renderedFlipped || flipped) {
-                    service.topologyVersion.incrementAndGet();
-                }
                 return;
             }
 
@@ -936,10 +871,12 @@ public final class HologramService {
                         ? regular.getOrScheduleHologramSummary()
                         : RegularAetherChest.HologramSummary.EMPTY;
                 long sourceVer = needsSummary ? summary.version() : 0L;
+                String currentStatus = backing.autoSellStatus();
 
                 boolean localUnchanged = lastStateKind != STATE_NONE
                         && lastStateKind != STATE_INVALIDATED
                         && sourceVer == lastSourceVersion
+                        && Objects.equals(lastAutoSellStatus, currentStatus)
                         && (!spec.salesPlaceholders() || (curSalesScaled == lastSalesScaled && curSalesItems == lastSalesItems))
                         && (!spec.ownerPlaceholders() || Objects.equals(lastOwnerName, ownerName));
                 boolean empty = needsSummary && summary.totalItems() <= 0L;
@@ -965,19 +902,19 @@ public final class HologramService {
                 lastSourceVersion = sourceVer;
                 lastSalesScaled = curSalesScaled;
                 lastSalesItems = curSalesItems;
+                lastAutoSellStatus = currentStatus;
                 lastOwnerName = ownerName;
                 lastStateKind = empty ? STATE_EMPTY : STATE_ACTIVE;
 
                 ItemStack primaryItem = (empty || !spec.iconEnabled()) ? null : summary.primaryItem();
-                boolean flipped = spec.iconEnabled() && updateIconLocked(backend, primaryItem);
-                boolean renderedFlipped = updateContainerTextLocked(
+                if (spec.iconEnabled()) {
+                    updateIconLocked(backend, primaryItem);
+                }
+                updateContainerTextLocked(
                         backend, backing, cfg, compact, false, empty,
                         null, null, null, summary.totalItems(), summary.occupiedSlots(),
                         ownerName, curSalesScaled, curSalesItems, extBackend
                 );
-                if (renderedFlipped || flipped) {
-                    service.topologyVersion.incrementAndGet();
-                }
             }
         }
 
@@ -1036,10 +973,17 @@ public final class HologramService {
                 resolver = builder.build();
             } else {
                 String placerName = ownerName != null && chest != backing ? chest.resolveOwnerDisplayName() : ownerName;
-                resolver = buildRegularChestTagResolver(
-                        service.plugin, spec, cfg, compact, empty, regularTotalItems, occupiedSlots,
-                        ownerName, placerName, backing.getProfile().displayName(), curSalesScaled, curSalesItems
-                );
+                TagResolver.Builder builder = TagResolver.builder();
+                if (ownerName != null) {
+                    addOwnerResolvers(builder, ownerName, placerName != null ? placerName : ownerName, backing.getProfile().displayName());
+                }
+                if (spec.containerPlaceholders()) {
+                    addRegularContainerResolvers(builder, service.plugin, compact, empty, regularTotalItems, occupiedSlots);
+                }
+                if (spec.salesPlaceholders()) {
+                    addSalesResolvers(builder, service.plugin, cfg, curSalesScaled, curSalesItems, compact, backing.autoSellStatus());
+                }
+                resolver = builder.build();
             }
 
             OfflinePlayer owner = (extBackend != null && !activeTpl.isStatic()) ? resolveOwnerCached(backing.getPlacer()) : null;
@@ -1047,6 +991,7 @@ public final class HologramService {
                 publishViewerSnapshot(activeTpl, targetLines, resolver, owner);
                 if (textHologram.renderMode() != RenderMode.NEARBY) {
                     textHologram.renderMode(RenderMode.NEARBY);
+                    backend.refreshVisibility(textHologram);
                     return true;
                 }
                 return false;
@@ -1200,6 +1145,18 @@ public final class HologramService {
                 long itemCount,
                 boolean compact
         ) {
+            addSalesResolvers(builder, plugin, cfg, scaledRevenue, itemCount, compact, null);
+        }
+
+        static void addSalesResolvers(
+                TagResolver.Builder builder,
+                @Nullable AetherChestsPlugin plugin,
+                MainConfig.HologramSettings cfg,
+                long scaledRevenue,
+                long itemCount,
+                boolean compact,
+                @Nullable String statusKey
+        ) {
             BigDecimal revenue = SlidingWindowCounter.fromScaledValue(scaledRevenue);
             String windowFormatted = plugin != null
                     ? plugin.getPluginConfig().formatCurrency(revenue)
@@ -1210,10 +1167,15 @@ public final class HologramService {
                     ? plugin.getPluginConfig().formatCompactAmount(itemsBig)
                     : (compact ? NumberFormatUtil.formatCompact(itemsBig) : NumberFormatUtil.formatExact(itemsBig));
             int minutes = Math.max(1, cfg.salesWindowSeconds() / 60);
+            String effectiveKey = (statusKey != null && !statusKey.isBlank()) ? statusKey : "sell.status-active";
+            Component statusComponent = (plugin != null && plugin.getMessageService() != null)
+                    ? plugin.getMessageService().render(effectiveKey)
+                    : Component.text(effectiveKey);
             builder.resolver(Placeholder.unparsed("sales_window", windowFormatted))
                     .resolver(Placeholder.unparsed("sales_exact", windowExact))
                     .resolver(Placeholder.unparsed("sales_items", itemsFormatted))
-                    .resolver(Placeholder.unparsed("sales_window_minutes", String.valueOf(minutes)));
+                    .resolver(Placeholder.unparsed("sales_window_minutes", String.valueOf(minutes)))
+                    .resolver(Placeholder.component("status", statusComponent));
         }
     }
 }

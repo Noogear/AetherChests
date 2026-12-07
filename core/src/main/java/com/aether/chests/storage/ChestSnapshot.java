@@ -20,4 +20,12 @@ public record ChestSnapshot(
         @Nullable BlockPos linkedParent,
         LinkState linkState
 ) {
+    @Override
+    public byte[] storageItemData() {
+        return storageItemData == null ? null : storageItemData.clone();
+    }
+
+    byte[] storageItemDataReadOnly() {
+        return storageItemData;
+    }
 }

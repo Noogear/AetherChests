@@ -1,6 +1,14 @@
-# AetherChests English localization (two-level sectioned MiniMessage)
+# ==============================================================================
+# AetherChests English Language Configuration
+# Supports MiniMessage formatting and <key> placeholders.
+# Special tags:
+# - Prefix a message with <noprefix> to omit the global prefix
+# - <btn_suggest:'cmd':'hover'>text</btn_suggest> suggests a command on click
+# - <btn_run:'cmd':'hover'>text</btn_run> runs a command on click
+# ==============================================================================
 prefix: "<gradient:#38bdf8:#818cf8>AetherChests</gradient> <dark_gray>»</dark_gray> "
 
+# General messages and shared labels
 common:
   player-only: "<red>This command can only be executed by a player."
   no-permission: "<red>You do not have permission to perform this action."
@@ -16,6 +24,7 @@ common:
   none: "None"
   unknown-owner: "Unknown"
 
+# Chest placement, removal, giving, and limit messages
 chest:
   placed: "<green>Placed <aqua><name></aqua>."
   broken: "<yellow>Removed <white><name></white>."
@@ -27,11 +36,13 @@ chest:
   world-blocked: "<red>Special chests cannot be placed in this world."
   limit-player-reached: "<red>You have reached your special chest limit (<yellow><max></yellow>)."
   limit-chunk-reached: "<red>This chunk has reached the special chest limit (<yellow><max></yellow>)."
+  limit-region-reached: "<red>This island/region has reached the special chest limit (<yellow><max></yellow>)."
   limit-profile-reached: "<red>You have reached the limit for this chest profile (<yellow><max></yellow>)."
   type-chest: "Special Chest"
   type-storage-unit: "Storage Unit"
   type-linked-chest: "Linked Chest"
 
+# Storage unit interaction and stats messages
 storage:
   wrong-item: "<red>This storage unit is bound to <white><item></white>."
   deposit-blocked: "<red>This item is blocked from being deposited into this storage unit."
@@ -46,6 +57,7 @@ storage:
   unlimited: "Unlimited"
   empty-item-name: "-"
 
+# Linked chest binding, unbinding, and validation messages
 linked:
   unbound: "<red>This linked chest is unbound. <yellow>Left-click</yellow> a parent chest to bind it."
   unbound-action: "<yellow>Unbound the linked chest item in your hand."
@@ -56,20 +68,24 @@ linked:
   not-linkable: "<red>This parent chest profile does not allow linked chests."
   cross-world-blocked: "<red>Cross-world linked chest placement is disabled."
   distance-exceeded: "<red>Too far from parent chest (max distance: <yellow><max></yellow> blocks)."
-  max-children-reached: "<red>This parent chest has reached its linked chest limit (<yellow><max></max>)."
+  max-children-reached: "<red>This parent chest has reached its linked chest limit (<yellow><max></yellow>)."
 
+# Personal auto-sell notification toggle messages
 notify:
   enabled: "<green>Enabled auto-sell earnings notifications."
   disabled: "<yellow>Disabled auto-sell earnings notifications."
 
+# /ac status output
 status:
   header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>AetherChests Status</gradient> <dark_gray>──────"
   line: "<noprefix><gray>Active Chests: <aqua><active></aqua> <dark_gray>| <gray>Profiles: <yellow><profiles></yellow> <dark_gray>| <gray>Database: <white><database></white> <dark_gray>| <gray>NMS: <green><nms></green>"
 
+# /ac list chest profile listing
 list:
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Loaded Chest Profiles (<count>)</gradient> <dark_gray>──────"
   entry: "<gray>- <aqua><id></aqua> <dark_gray>(<white><type></white>) <gray>→ <display>"
 
+# /ac info chest profile details and labels
 info:
   header: "<noprefix><dark_gray>────── <gradient:#38bdf8:#818cf8>Chest Profile: <id></gradient> <dark_gray>──────"
   line: "<noprefix><gray><key>: <white><value>"
@@ -90,13 +106,26 @@ info:
   value-suction-chunk: "Whole Chunk"
   value-suction-radius: "Radius"
 
+# Auto-sell status, receipts, and periodic summary
 sell:
+  status-active: "<green>Active"
+  status-tenant-sharing: "<aqua>Tenant Sharing"
+  status-review-locked: "<red>Sale awaiting administrative review"
+  status-bank-full: "<red>Treasury full · sales paused"
+  status-no-access: "<gold>Machine access denied on this island"
+  receipt: "<green>Sale paid <gray>· <yellow>Treasury +<treasury> <gray>· <aqua>Wallet +<wallet>"
+  receipt-with-rent: "<green>Sale paid <gray>· <yellow>Treasury +<treasury> <gray>· <aqua>Wallet +<wallet> <gray>· <gold>Site rent +<rent>"
   header: "<dark_gray>────── <gradient:#38bdf8:#818cf8>Auto-Sell Summary</gradient> <dark_gray>──────"
   line: "<gray>- <white><item></white> <gray>x<yellow><amount></yellow> → <green>+<price></green>"
   footer: "<dark_gray>└─ <gray>Total earnings: <gold>+<total></gold>"
 
+# Command help menu and subcommand descriptions
 command:
   desc:
+    orphans-list: "List quarantined chests"
+    orphans-tp: "Teleport to a quarantined chest"
+    orphans-restore: "Restore a quarantined chest snapshot"
+    orphans-purge: "Purge quarantined chest records"
     give: "Give a custom chest item"
     info: "Inspect chest profile details"
     list: "List all loaded chest profiles"

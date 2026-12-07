@@ -5,26 +5,16 @@ import com.aether.config.codec.ConfigCodec;
 import com.aether.config.diagnostic.ConfigDecodeException;
 import com.aether.config.diagnostic.DiagnosticCategory;
 import com.aether.config.node.ConfigNode;
-import com.aether.config.paper.PaperCodecs;
 import com.aether.config.view.ConfigSection;
-import com.aether.config.view.ConfigValue;
+import com.aether.config.paper.PaperCodecs;
 import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.model.ParticleSpec;
-import com.aether.item.CustomItemRegistry;
+import com.aether.item.ItemCodecs;
 import com.aether.protection.ProtectionCodecs;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectMaps;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 
-import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -100,72 +90,14 @@ public final class AetherCodecs {
     public static final ConfigCodec<MainConfig.StackerProviderType> STACKER_PROVIDER =
             PaperCodecs.lenientEnumCodec(MainConfig.StackerProviderType.class, MainConfig.StackerProviderType.AUTO, "stacker-provider");
 
-    public static final ConfigCodec<PricesConfig.PriceTable> PRICE_TABLE = ConfigCodec.of(
-            value -> {
-                ConfigSection prices = value.asSection();
-                if (prices.isEmpty()) {
-                    return PricesConfig.PriceTable.EMPTY;
-                }
-                Reference2DoubleOpenHashMap<Material> doubleMap = new Reference2DoubleOpenHashMap<>();
-                doubleMap.defaultReturnValue(-1.0);
-                Reference2ObjectOpenHashMap<Material, BigDecimal> decimalMap = new Reference2ObjectOpenHashMap<>();
-                java.util.LinkedHashMap<String, BigDecimal> customMap = new java.util.LinkedHashMap<>();
-                for (ConfigNode.MapEntry entry : prices.node().entries().values()) {
-                    String key = entry.key();
-                    ConfigValue priceVal = prices.valueExact(key);
-                    double price = priceVal.asDouble(-1.0, 0.0, Double.MAX_VALUE);
-                    if (CustomItemRegistry.hasPrefix(key)) {
-                        if (price > 0.0) {
-                            customMap.put(key.trim().toLowerCase(java.util.Locale.ROOT), BigDecimal.valueOf(price));
-                        }
-                        continue;
-                    }
-                    Material material = Material.matchMaterial(key);
-                    if (material == null) {
-                        prices.diagnostics().warn(
-                                DiagnosticCategory.SCHEMA,
-                                entry.keySpan(),
-                                prices.fullPath(key),
-                                "Unknown material '" + key + "' in prices.yml."
-                        );
-                        continue;
-                    }
-                    if (price > 0.0) {
-                        doubleMap.put(material, price);
-                        decimalMap.put(material, BigDecimal.valueOf(price));
-                    }
-                }
-                if (doubleMap.isEmpty() && customMap.isEmpty()) {
-                    return PricesConfig.PriceTable.EMPTY;
-                }
-                doubleMap.trim();
-                decimalMap.trim();
-                return new PricesConfig.PriceTable(
-                        Reference2DoubleMaps.unmodifiable(doubleMap),
-                        Reference2ObjectMaps.unmodifiable(decimalMap),
-                        customMap
-                );
-            },
-            (table, ctx) -> {
-                List<ConfigNode.MapEntry> entries = new ArrayList<>(table.doublePrices().size() + table.customUnitPrices().size());
-                for (Map.Entry<Material, Double> e : table.doublePrices().entrySet()) {
-                    entries.add(ConfigNode.MapEntry.of(e.getKey().name(), ConfigNode.ScalarNode.of(e.getValue())));
-                }
-                for (Map.Entry<String, BigDecimal> e : table.customUnitPrices().entrySet()) {
-                    entries.add(ConfigNode.MapEntry.of(e.getKey(), ConfigNode.ScalarNode.of(e.getValue().doubleValue())));
-                }
-                return ConfigNode.MapNode.ofEntries(entries);
-            }
-    );
-
     public static CodecRegistry registerDefaults(CodecRegistry registry) {
         PaperCodecs.registerDefaults(registry);
         ProtectionCodecs.registerDefaults(registry);
+        ItemCodecs.registerDefaults(registry);
         return registry
                 .register(ParticleSpec.class, PARTICLE_SPEC)
                 .register(ItemMatcher.class, ITEM_MATCHER)
                 .register(SuctionRange.class, SUCTION_RANGE)
-                .register(MainConfig.StackerProviderType.class, STACKER_PROVIDER)
-                .register(PricesConfig.PriceTable.class, PRICE_TABLE);
+                .register(MainConfig.StackerProviderType.class, STACKER_PROVIDER);
     }
 }

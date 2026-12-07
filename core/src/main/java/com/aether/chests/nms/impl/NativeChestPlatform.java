@@ -7,7 +7,6 @@ import com.aether.chests.platform.AetherInventoryHolder;
 import com.aether.chests.platform.ChunkTickerHandle;
 import com.aether.chests.platform.NativeBlockRef;
 import com.aether.chests.platform.NativeItemTemplate;
-import com.aether.chests.platform.NmsPlatformBridge;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.platform.SuctionBounds;
 import com.aether.chests.platform.SuctionWorkspaceHandle;
@@ -37,27 +36,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/**
- * Versioned {@link NmsPlatformBridge} implementation compiling directly against Paper Mojang mappings.
- */
-public final class PlatformBridgeImpl implements NmsPlatformBridge {
+/// Native chests, menus and suction for Paper 26.3.
+public final class NativeChestPlatform {
 
     private final AetherChestsPlugin plugin;
     private final NativeSuctionExecutor suctionExecutor;
 
-    public PlatformBridgeImpl(AetherChestsPlugin plugin) {
+    public NativeChestPlatform(AetherChestsPlugin plugin) {
         this.plugin = plugin;
         this.suctionExecutor = new NativeSuctionExecutor(plugin);
     }
 
-    @Override
-    public String nmsGenerationId() {
-        String pkg = PlatformBridgeImpl.class.getPackageName();
-        int idx = pkg.lastIndexOf('.');
-        return idx >= 0 ? pkg.substring(idx + 1) : pkg;
-    }
-
-    @Override
     public void injectBlockEntity(AbstractAetherChest chest) {
         Location loc = chest.getPosition().toLocation();
         if (loc == null || loc.getWorld() == null) {
@@ -92,7 +81,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         chest.setBlockEntity((AetherBlockEntityHandle) blockEntity);
     }
 
-    @Override
     public void removeBlockEntity(Location loc) {
         World world = loc.getWorld();
         if (world == null) {
@@ -105,7 +93,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         }
     }
 
-    @Override
     public PageContainer createPageContainer(
             AbstractAetherChest owner,
             int pageIndex,
@@ -115,7 +102,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         return new AetherContainer(owner, pageIndex, size, title);
     }
 
-    @Override
     public PageContainer createLinkedPageContainer(
             AbstractAetherChest ownerChest,
             AbstractAetherChest storageChest,
@@ -126,7 +112,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         return AetherContainer.createLinkedView(ownerChest, storageChest, pageIndex, title, (AetherContainer) source);
     }
 
-    @Override
     public void openPage(Player player, PageContainer pageContainer) {
         CraftAetherInventory craftInventory = (CraftAetherInventory) pageContainer.getBukkitInventory();
         ServerPlayer serverPlayer = ((CraftPlayer) player).getHandle();
@@ -143,13 +128,15 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         }
     }
 
-    @Override
     public void updateOpenTitle(Player player, net.kyori.adventure.text.Component title) {
         if (!player.isOnline()) {
             return;
         }
-        if (!(player.getOpenInventory().getTopInventory().getHolder(false) instanceof AetherInventoryHolder holder)
-                || holder.getChest().resolveBackingChest().getChestType() != ChestType.STORAGE_UNIT) {
+        if (!(player.getOpenInventory().getTopInventory().getHolder(false) instanceof AetherInventoryHolder holder)) {
+            return;
+        }
+        AbstractAetherChest backing = holder.getChest().resolveBackingChest();
+        if (backing == null || backing.getChestType() != ChestType.STORAGE_UNIT) {
             return;
         }
         ServerPlayer serverPlayer = ((CraftPlayer) player).getHandle();
@@ -164,43 +151,35 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         }
     }
 
-    @Override
     public NativeItemTemplate emptyItemTemplate() {
         return NativeItemTemplateImpl.EMPTY;
     }
 
-    @Override
     public NativeItemTemplate createItemTemplate(ItemStack bukkitStack) {
         return NativeItemTemplateImpl.fromBukkit(bukkitStack);
     }
 
-    @Override
-    public NativeItemTemplate createItemTemplateFromNative(Object nativeStack) {
+    public NativeItemTemplate createItemTemplateFromNative(@Nullable net.minecraft.world.item.ItemStack nativeStack) {
         return NativeItemTemplateImpl.fromNative(nativeStack);
     }
 
-    @Override
-    public Object emptyNativeStack() {
+    public net.minecraft.world.item.ItemStack emptyNativeStack() {
         return net.minecraft.world.item.ItemStack.EMPTY;
     }
 
-    @Override
-    public boolean isNativeStackEmpty(@Nullable Object nativeStack) {
-        return !(nativeStack instanceof net.minecraft.world.item.ItemStack s) || s.isEmpty();
+    public boolean isNativeStackEmpty(@Nullable net.minecraft.world.item.ItemStack nativeStack) {
+        return nativeStack == null || nativeStack.isEmpty();
     }
 
-    @Override
-    public int getNativeStackCount(@Nullable Object nativeStack) {
-        return nativeStack instanceof net.minecraft.world.item.ItemStack s ? s.getCount() : 0;
+    public int getNativeStackCount(@Nullable net.minecraft.world.item.ItemStack nativeStack) {
+        return nativeStack != null ? nativeStack.getCount() : 0;
     }
 
-    @Override
-    public Object createEmptyNativeItemList() {
+    public NonNullList<net.minecraft.world.item.ItemStack> createEmptyNativeItemList() {
         return NonNullList.create();
     }
 
-    @Override
-    public Object copyAllPagesItemsView(List<PageContainer> pages) {
+    public NonNullList<net.minecraft.world.item.ItemStack> copyAllPagesItemsView(List<PageContainer> pages) {
         NonNullList<net.minecraft.world.item.ItemStack> all = NonNullList.create();
         for (int p = 0, pLen = pages.size(); p < pLen; p++) {
             AetherContainer container = (AetherContainer) pages.get(p);
@@ -212,22 +191,19 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         return all;
     }
 
-    @Override
-    public Object createStorageUnitItemsView(int guiSize, int virtualSlot, @Nullable Object virtualStack) {
+    public NonNullList<net.minecraft.world.item.ItemStack> createStorageUnitItemsView(int guiSize, int virtualSlot, @Nullable net.minecraft.world.item.ItemStack virtualStack) {
         NonNullList<net.minecraft.world.item.ItemStack> view =
                 NonNullList.withSize(guiSize, net.minecraft.world.item.ItemStack.EMPTY);
-        if (virtualStack instanceof net.minecraft.world.item.ItemStack nms && !nms.isEmpty()) {
-            view.set(virtualSlot, nms);
+        if (virtualStack != null && !virtualStack.isEmpty()) {
+            view.set(virtualSlot, virtualStack);
         }
         return view;
     }
 
-    @Override
-    public Object createNativeAabb(SuctionBounds bounds) {
+    public net.minecraft.world.phys.AABB createNativeAabb(SuctionBounds bounds) {
         return NativeSuctionExecutor.toNmsAabb(bounds);
     }
 
-    @Override
     public ChunkTickerHandle createChunkTicker(
             World world,
             ChunkKey chunkKey,
@@ -247,17 +223,14 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         );
     }
 
-    @Override
     public void registerChunkTicker(World world, ChunkTickerHandle ticker) {
         ((CraftWorld) world).getHandle().addBlockEntityTicker((AetherChunkTicker) ticker);
     }
 
-    @Override
     public SuctionWorkspaceHandle createSuctionWorkspace() {
         return new NativeSuctionExecutor.ChunkBatchScratch();
     }
 
-    @Override
     public boolean collectChunkItems(
             @Nullable World world,
             @Nullable List<AbstractAetherChest> chests,
@@ -266,13 +239,11 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         return suctionExecutor.collectChunkItems(world, chests, scratch);
     }
 
-    @Override
     public boolean collectNearbyItems(@Nullable World world, @Nullable AbstractAetherChest chest) {
         return suctionExecutor.collectNearbyItems(world, chest);
     }
 
-    @Override
-    public Object createWorldlyContainer(
+    public AetherWorldlyContainer createWorldlyContainer(
             AbstractAetherChest chest,
             Runnable onChangedCallback,
             BooleanSupplier validityCheck
@@ -280,7 +251,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         return new AetherWorldlyContainer(chest, onChangedCallback, validityCheck);
     }
 
-    @Override
     public void updateNeighborsForOutputSignal(Object[] behaviorArgs) {
         if (behaviorArgs != null
                 && behaviorArgs.length >= 3
@@ -291,7 +261,6 @@ public final class PlatformBridgeImpl implements NmsPlatformBridge {
         }
     }
 
-    @Override
     public @Nullable NativeBlockRef extractCallbackBlockRef(Object[] behaviorArgs) {
         if (behaviorArgs == null
                 || behaviorArgs.length < 3

@@ -1,14 +1,19 @@
 name: AetherChests
 version: '${version}'
 main: com.aether.chests.AetherChestsPlugin
-api-version: '1.21.4'
+api-version: '26.3'
 folia-supported: true
 authors:
   - AetherChests
-description: 适配 Paper & Folia 1.21.4+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
+description: 适配 Paper & Folia 26.3+ 的无限存储单元、自动吸附、自动售卖与链接箱插件
 
 dependencies:
   server:
+    AetherLib: {load: BEFORE, required: true, join-classpath: true}
+    AetherSky:
+      load: BEFORE
+      required: false
+      join-classpath: true
     CraftEngine:
       load: BEFORE
       required: false
@@ -22,6 +27,10 @@ dependencies:
       required: false
       join-classpath: true
     Vault:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    VaultUnlocked:
       load: BEFORE
       required: false
       join-classpath: true

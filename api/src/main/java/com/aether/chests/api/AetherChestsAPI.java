@@ -17,7 +17,7 @@ import java.util.Objects;
  */
 public final class AetherChestsAPI {
 
-    private static Provider provider;
+    private static volatile Provider provider;
 
     private AetherChestsAPI() {
     }
@@ -31,14 +31,16 @@ public final class AetherChestsAPI {
     }
 
     private static Provider requireProvider() {
-        if (provider == null) {
+        Provider current = provider;
+        if (current == null) {
             throw new IllegalStateException("AetherChests API is not initialized.");
         }
-        return provider;
+        return current;
     }
 
     public static @Nullable AetherChest getChest(Location location) {
-        return requireProvider().getChest(location);
+        Provider current = provider;
+        return current == null ? null : current.getChest(location);
     }
 
     public static @Nullable ChestProfile getChestProfile(String id) {

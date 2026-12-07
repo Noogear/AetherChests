@@ -1,5 +1,6 @@
 package com.aether.chests.chest;
 
+import com.aether.item.CachedItemBlob;
 import com.aether.config.paper.MessageBundle;
 
 import com.aether.chests.AetherChestsPlugin;
@@ -10,7 +11,7 @@ import com.aether.chests.api.model.HologramSpec;
 import com.aether.chests.config.MainConfig;
 import com.aether.chests.platform.BlockEntityHandle;
 import com.aether.chests.platform.NativeItemTemplate;
-import com.aether.chests.platform.NmsPlatformBridge;
+import com.aether.chests.nms.impl.NativeChestPlatform;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;
@@ -66,6 +67,10 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     static final int[] DESIGN_SLOTS = new int[]{0, 1, 3, 4};
 
     private final AtomicReference<StorageUnitState> stateRef;
+    private final AtomicReference<SerializedPrototype> serializedPrototype = new AtomicReference<>();
+
+    private record SerializedPrototype(ItemStack item, CachedItemBlob blob) {}
+
     private final PageContainer container;
     private final Inventory inventory;
     private final AtomicInteger titleUpdateToken = new AtomicInteger(0);
@@ -86,7 +91,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         super(plugin, placer, placerName, position, profile);
         this.voidExcess = profile.storage().defaultVoidExcess();
         this.itemLock = profile.storage().defaultItemLock();
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         BigInteger initialMax = normalizeMaxAmount(profile.storage().maxAmount());
         this.stateRef = new AtomicReference<>(new StorageUnitState(
                 ItemStack.empty(),
@@ -257,7 +262,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     public void loadFromUnloaded(UnloadedChestData data) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         BigInteger nextMax = normalizeMaxAmount(data.storageMaxAmount());
         ItemStack nextBukkit = ItemStack.empty();
         NativeItemTemplate nextTemplate = bridge.emptyItemTemplate();
@@ -342,7 +347,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
 
     @Override
     public void setStoredItem(@Nullable ItemStack itemStack) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         if (ItemUtil.isEmpty(itemStack)) {
             NativeItemTemplate empty = bridge.emptyItemTemplate();
             for (;;) {
@@ -568,14 +573,14 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return s.maxAmount().signum() > 0 && s.amount().compareTo(s.maxAmount()) >= 0;
     }
 
-    public @Nullable Object getBoundNativeItemIdentity() {
+    public @Nullable net.minecraft.world.item.Item getBoundNativeItemIdentity() {
         StorageUnitState s = stateRef.get();
         return (s.amount().signum() > 0 && !s.storedNativeTemplate().isEmpty())
                 ? s.storedNativeTemplate().itemIdentity()
                 : null;
     }
 
-    public int tryDepositNative(Object candidateNms, int totalAmount) {
+    public int tryDepositNative(net.minecraft.world.item.ItemStack candidateNms, int totalAmount) {
         return depositNativeDirect(candidateNms, totalAmount);
     }
 
@@ -612,8 +617,8 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return s.maxAmount().signum() <= 0 || (voidExcess && hasBoundType) || s.amount().compareTo(s.maxAmount()) < 0;
     }
 
-    public boolean canAcceptNativeItem(@Nullable Object candidateNms, int count) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+    public boolean canAcceptNativeItem(@Nullable net.minecraft.world.item.ItemStack candidateNms, int count) {
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         if (candidateNms == null || bridge.isNativeStackEmpty(candidateNms) || count <= 0) {
             return false;
         }
@@ -642,7 +647,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (ItemUtil.isEmpty(candidate) || requestedAmount <= 0 || !passesDepositFilter(candidate)) {
             return 0;
         }
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         ItemStack normalizedBukkit = null;
         NativeItemTemplate normalizedTemplate = null;
 
@@ -693,8 +698,8 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         }
     }
 
-    private int depositNativeDirect(@Nullable Object candidateNms, int requestedAmount) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+    private int depositNativeDirect(@Nullable net.minecraft.world.item.ItemStack candidateNms, int requestedAmount) {
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         if (candidateNms == null || bridge.isNativeStackEmpty(candidateNms) || requestedAmount <= 0) {
             return 0;
         }
@@ -852,6 +857,22 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         }
     }
 
+    public boolean consumeForSale(ItemStack template, int quantity) {
+        if (quantity <= 0 || ItemUtil.isEmpty(template)) return false;
+        BigInteger delta = BigInteger.valueOf(quantity);
+        for (;;) {
+            StorageUnitState before = stateRef.get();
+            if (isInactive(before) || before.amount().compareTo(delta) < 0 || !before.storedItem().isSimilar(template)) {
+                return false;
+            }
+            if (stateRef.compareAndSet(before, buildStateWithAmount(before, before.amount().subtract(delta)))) {
+                markDirty();
+                markDisplayDirtyAndSchedule();
+                return true;
+            }
+        }
+    }
+
     @Override
     protected int computeRawRedstoneSignal() {
         StorageUnitState s = stateRef.get();
@@ -890,17 +911,17 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     @Override
-    public Object getNativeAllItemsView() {
+    public net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> getNativeAllItemsView() {
         StorageUnitState s = stateRef.get();
-        Object virtual = (isInactive(s) || s.isEmpty())
+        net.minecraft.world.item.ItemStack virtual = (isInactive(s) || s.isEmpty())
                 ? null
                 : s.storedNativeTemplate().copyCappedToMaxStack(s.amount());
         return plugin.getNmsBridge().createStorageUnitItemsView(GUI_SIZE, 1, virtual);
     }
 
     @Override
-    public Object getNativeItem(int slot) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+    public net.minecraft.world.item.ItemStack getNativeItem(int slot) {
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         if (slot != -2 && slot != 1) {
             return bridge.emptyNativeStack();
         }
@@ -911,8 +932,8 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     @Override
-    public void setNativeItem(int slot, Object stack) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+    public void setNativeItem(int slot, net.minecraft.world.item.ItemStack stack) {
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         boolean empty = stack == null || bridge.isNativeStackEmpty(stack);
         if (slot == -1 || slot == 0) {
             if (!empty) {
@@ -966,17 +987,17 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     @Override
-    public Object removeNativeItem(int slot, int takeAmount) {
+    public net.minecraft.world.item.ItemStack removeNativeItem(int slot, int takeAmount) {
         return removeNativeInternal(slot, takeAmount, false);
     }
 
     @Override
-    public Object removeNativeItemNoUpdate(int slot) {
+    public net.minecraft.world.item.ItemStack removeNativeItemNoUpdate(int slot) {
         return removeNativeInternal(slot, Integer.MAX_VALUE, true);
     }
 
-    private Object removeNativeInternal(int slot, int maxRequested, boolean capToMaxStack) {
-        NmsPlatformBridge bridge = plugin.getNmsBridge();
+    private net.minecraft.world.item.ItemStack removeNativeInternal(int slot, int maxRequested, boolean capToMaxStack) {
+        NativeChestPlatform bridge = plugin.getNmsBridge();
         if ((slot != -2 && slot != 1) || maxRequested <= 0) {
             return bridge.emptyNativeStack();
         }
@@ -1007,12 +1028,12 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
     }
 
     @Override
-    public boolean canPlaceNativeItemThroughFace(int slot, Object stack, @Nullable BlockFace dir) {
+    public boolean canPlaceNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack stack, @Nullable BlockFace dir) {
         return slot == -1 && canAcceptNativeItem(stack, plugin.getNmsBridge().getNativeStackCount(stack));
     }
 
     @Override
-    public boolean canTakeNativeItemThroughFace(int slot, Object stack, @Nullable BlockFace dir) {
+    public boolean canTakeNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack stack, @Nullable BlockFace dir) {
         StorageUnitState s = stateRef.get();
         return !isInactive(s) && (slot == -2 || slot == 1) && !s.isEmpty();
     }
@@ -1056,7 +1077,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         if (!profile.storage().keepContentsOnBreak() || chestItem == null || chestItem.getType().isAir()) {
             return false;
         }
-        ItemStack snapshotItem = ItemStack.empty();
+        CachedItemBlob snapshotItem;
         BigInteger snapshotAmount = BigInteger.ZERO;
         NativeItemTemplate emptyTemplate = plugin.getNmsBridge().emptyItemTemplate();
         for (;;) {
@@ -1073,7 +1094,7 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
                     prev.version() + 1L
             );
             if (stateRef.compareAndSet(prev, broken)) {
-                snapshotItem = prev.storedItem().isEmpty() ? ItemStack.empty() : prev.storedItem().clone();
+                snapshotItem = prev.storedItem().isEmpty() ? null : cachedBlob(prev.storedItem());
                 snapshotAmount = prev.amount();
                 break;
             }
@@ -1081,14 +1102,14 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         container.clearAllSilently();
         boolean lockState = this.itemLock;
         boolean voidState = this.voidExcess;
-        if ((snapshotItem.isEmpty() || snapshotAmount.signum() <= 0) && !lockState && !voidState) {
+        if ((snapshotItem == null || snapshotAmount.signum() <= 0) && !lockState && !voidState) {
             return false;
         }
-        ItemStack finalItem = snapshotItem;
+        CachedItemBlob finalItem = snapshotItem;
         BigInteger finalAmount = snapshotAmount;
         chestItem.editPersistentDataContainer(pdc -> {
-            if (!finalItem.isEmpty()) {
-                pdc.set(SAVED_STORAGE_ITEM_KEY, PersistentDataType.BYTE_ARRAY, finalItem.serializeAsBytes());
+            if (finalItem != null) {
+                pdc.set(SAVED_STORAGE_ITEM_KEY, PersistentDataType.BYTE_ARRAY, finalItem.serializedBytes());
                 pdc.set(SAVED_STORAGE_AMOUNT_KEY, PersistentDataType.STRING, finalAmount.toString());
             }
             if (lockState) {
@@ -1174,10 +1195,27 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         }
     }
 
+    private CachedItemBlob cachedBlob(ItemStack item) {
+        SerializedPrototype cached = serializedPrototype.get();
+        if (cached != null && cached.item() == item) {
+            return cached.blob();
+        }
+        CachedItemBlob blob = CachedItemBlob.of(item);
+        if (stateRef.get().storedItem() == item) {
+            if (!serializedPrototype.compareAndSet(cached, new SerializedPrototype(item, blob))) {
+                SerializedPrototype current = serializedPrototype.get();
+                if (current != null && current.item() == item) {
+                    return current.blob();
+                }
+            }
+        }
+        return blob;
+    }
+
     @Override
     public ChestSnapshot createSnapshot() {
         StorageUnitState s = stateRef.get();
-        byte[] itemBytes = s.storedItem().isEmpty() ? new byte[0] : s.storedItem().serializeAsBytes();
+        byte[] itemBytes = s.storedItem().isEmpty() ? new byte[0] : cachedBlob(s.storedItem()).serializedBytesReadOnly();
         return new ChestSnapshot(
                 position,
                 placer.toString(),

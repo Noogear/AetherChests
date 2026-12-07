@@ -1,6 +1,7 @@
 package com.aether.chests.nms.impl;
 
 import com.aether.chests.platform.NativeItemTemplate;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -31,8 +32,8 @@ public final class NativeItemTemplateImpl implements NativeItemTemplate {
         return new NativeItemTemplateImpl(nms.getCount() == 1 ? nms : nms.copyWithCount(1));
     }
 
-    public static NativeItemTemplateImpl fromNative(@Nullable Object nativeStack) {
-        if (!(nativeStack instanceof ItemStack nms) || nms.isEmpty()) {
+    public static NativeItemTemplateImpl fromNative(@Nullable ItemStack nms) {
+        if (nms == null || nms.isEmpty()) {
             return EMPTY;
         }
         return new NativeItemTemplateImpl(nms.getCount() == 1 ? nms : nms.copyWithCount(1));
@@ -49,25 +50,25 @@ public final class NativeItemTemplateImpl implements NativeItemTemplate {
     }
 
     @Override
-    public @Nullable Object itemIdentity() {
+    public @Nullable Item itemIdentity() {
         return stack.isEmpty() ? null : stack.getItem();
     }
 
     @Override
-    public Object nativeStack() {
+    public ItemStack nativeStack() {
         return stack;
     }
 
     @Override
-    public boolean matchesNativeStack(@Nullable Object candidateNativeStack) {
+    public boolean matchesNativeStack(@Nullable ItemStack candidate) {
         return !stack.isEmpty()
-                && candidateNativeStack instanceof ItemStack candidate
+                && candidate != null
                 && !candidate.isEmpty()
                 && ItemStack.isSameItemSameComponents(this.stack, candidate);
     }
 
     @Override
-    public Object copyWithCount(int count) {
+    public ItemStack copyWithCount(int count) {
         if (stack.isEmpty() || count <= 0) {
             return ItemStack.EMPTY;
         }
@@ -75,7 +76,7 @@ public final class NativeItemTemplateImpl implements NativeItemTemplate {
     }
 
     @Override
-    public Object copyCappedToMaxStack(BigInteger availableAmount) {
+    public ItemStack copyCappedToMaxStack(BigInteger availableAmount) {
         if (stack.isEmpty() || availableAmount == null || availableAmount.signum() <= 0) {
             return ItemStack.EMPTY;
         }

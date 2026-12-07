@@ -153,6 +153,12 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     }
 
     @Override
+    public long contentRevision() {
+        AbstractAetherChest backing = resolveBackingChest();
+        return backing == this ? super.contentRevision() : backing.contentRevision();
+    }
+
+    @Override
     public AbstractAetherChest resolveBackingChest() {
         if (linkState != LinkState.ACTIVE || parentPosition == null) {
             return this;
@@ -625,19 +631,19 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     }
 
     @Override
-    public Object getNativeAllItemsView() {
+    public net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> getNativeAllItemsView() {
         AbstractAetherChest backing = resolveBackingChest();
         return backing == this ? plugin.getNmsBridge().createEmptyNativeItemList() : backing.getNativeAllItemsView();
     }
 
     @Override
-    public Object getNativeItem(int slot) {
+    public net.minecraft.world.item.ItemStack getNativeItem(int slot) {
         AbstractAetherChest backing = resolveBackingChest();
         return backing == this ? plugin.getNmsBridge().emptyNativeStack() : backing.getNativeItem(slot);
     }
 
     @Override
-    public void setNativeItem(int slot, Object stack) {
+    public void setNativeItem(int slot, net.minecraft.world.item.ItemStack stack) {
         AbstractAetherChest backing = resolveBackingChest();
         if (backing != this) {
             backing.setNativeItem(slot, stack);
@@ -645,13 +651,13 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     }
 
     @Override
-    public Object removeNativeItem(int slot, int amount) {
+    public net.minecraft.world.item.ItemStack removeNativeItem(int slot, int amount) {
         AbstractAetherChest backing = resolveBackingChest();
         return backing == this ? plugin.getNmsBridge().emptyNativeStack() : backing.removeNativeItem(slot, amount);
     }
 
     @Override
-    public Object removeNativeItemNoUpdate(int slot) {
+    public net.minecraft.world.item.ItemStack removeNativeItemNoUpdate(int slot) {
         AbstractAetherChest backing = resolveBackingChest();
         return backing == this ? plugin.getNmsBridge().emptyNativeStack() : backing.removeNativeItemNoUpdate(slot);
     }
@@ -663,13 +669,13 @@ public final class LinkedAetherChest extends AbstractAetherChest {
     }
 
     @Override
-    public boolean canPlaceNativeItemThroughFace(int slot, Object stack, @Nullable BlockFace dir) {
+    public boolean canPlaceNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack stack, @Nullable BlockFace dir) {
         AbstractAetherChest backing = resolveBackingChest();
         return backing != this && backing.canPlaceNativeItemThroughFace(slot, stack, dir);
     }
 
     @Override
-    public boolean canTakeNativeItemThroughFace(int slot, Object stack, @Nullable BlockFace dir) {
+    public boolean canTakeNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack stack, @Nullable BlockFace dir) {
         AbstractAetherChest backing = resolveBackingChest();
         return backing != this && backing.canTakeNativeItemThroughFace(slot, stack, dir);
     }

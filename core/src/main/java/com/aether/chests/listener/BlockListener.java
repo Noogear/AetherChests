@@ -58,7 +58,7 @@ public final class BlockListener implements Listener {
     };
 
     private final AetherChestsPlugin plugin;
-    private final ThreadLocal<Boolean> placingSynthetically = ThreadLocal.withInitial(() -> false);
+    private final ScopedValue<Boolean> placingSynthetically = ScopedValue.newInstance();
 
     public BlockListener(AetherChestsPlugin plugin) {
         this.plugin = plugin;
@@ -89,7 +89,7 @@ public final class BlockListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onChestPlaceAdjacentCheck(BlockPlaceEvent event) {
-        if (placingSynthetically.get()) {
+        if (placingSynthetically.isBound()) {
             return;
         }
         Block placed = event.getBlockPlaced();
@@ -138,7 +138,7 @@ public final class BlockListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChestPlace(BlockPlaceEvent event) {
-        if (placingSynthetically.get()) {
+        if (placingSynthetically.isBound()) {
             return;
         }
         if (!event.canBuild()) {
@@ -242,8 +242,7 @@ public final class BlockListener implements Listener {
         if (clicked == null) {
             return;
         }
-        BlockType clickedType = clicked.getType().asBlockType();
-        if (((clickedType != null && clickedType.isInteractable()) || plugin.getCarrierBridge().isCustomChestBlock(clicked))
+        if ((clicked.getType().isInteractable() || plugin.getCarrierBridge().isCustomChestBlock(clicked))
                 && !player.isSneaking()) {
             return;
         }
@@ -317,11 +316,10 @@ public final class BlockListener implements Listener {
         float pitch = player.getLocation().getPitch();
         BlockState oldState = targetBlock.getState();
 
-        placingSynthetically.set(Boolean.TRUE);
-        try {
+        boolean placed = ScopedValue.where(placingSynthetically, true).call(() -> {
             if (useCustomBlock) {
                 if (!plugin.getCarrierBridge().placeCustomChestBlock(targetLoc, appearance.craftEngineBlockId(), yaw)) {
-                    return;
+                    return false;
                 }
             } else {
                 ChestManager.applyVanillaContainerBlock(targetBlock, appearance.vanillaMaterial(), yaw, pitch);
@@ -342,11 +340,11 @@ public final class BlockListener implements Listener {
                     plugin.getCarrierBridge().removeCustomBlock(targetLoc);
                 }
                 oldState.update(true, false);
-                return;
+                return false;
             }
-        } finally {
-            placingSynthetically.set(Boolean.FALSE);
-        }
+            return true;
+        });
+        if (!placed) return;
 
         if (player.getGameMode() != GameMode.CREATIVE) {
             if (handItem.getAmount() <= 1) {

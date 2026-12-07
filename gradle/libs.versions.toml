@@ -1,10 +1,13 @@
 [versions]
-aetherLib = "1.0.0-SNAPSHOT"
-paper = "1.21.4-R0.1-SNAPSHOT"
+aetherLib = "1.0.0"
+paper = "26.3.build.273-stable"
 packetevents = "2.14.0"
 junit = "5.11.4"
 
+caffeine = "3.2.3"
+
 [libraries]
+aether-economy = { module = "com.aether:aether-economy", version.ref = "aetherLib" }
 aether-bom = { module = "com.aether:aether-bom", version.ref = "aetherLib" }
 aether-config-core = { module = "com.aether:aether-config-core", version.ref = "aetherLib" }
 aether-config-yaml = { module = "com.aether:aether-config-yaml", version.ref = "aetherLib" }
@@ -21,3 +24,5 @@ aether-protection = { module = "com.aether:aether-protection", version.ref = "ae
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version.ref = "packetevents" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+
+caffeine = { module = "com.github.ben-manes.caffeine:caffeine", version.ref = "caffeine" }

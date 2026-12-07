@@ -1,10 +1,12 @@
 package com.aether.chests;
 
+import com.aether.runtime.hub.AetherServiceHub;
+
+import com.aether.item.CustomContentReloadBridge;
 import com.aether.chests.api.AetherChestsAPI;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.hook.StackerProvider;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.api.model.ItemMatcher;
 import com.aether.chests.api.sell.EconomyDepositProvider;
 import com.aether.chests.api.sell.PriceProvider;
 import com.aether.item.CustomBlockRegistry;
@@ -32,8 +34,7 @@ import com.aether.chests.listener.BlockListener;
 import com.aether.chests.listener.ChunkListener;
 import com.aether.chests.listener.InventoryListener;
 import com.aether.chests.listener.LinkedChestListener;
-import com.aether.chests.platform.NmsPlatformBridge;
-import com.aether.chests.platform.NmsPlatformLoader;
+import com.aether.chests.nms.impl.NativeChestPlatform;
 import com.aether.chests.service.AutoSellService;
 import com.aether.chests.service.HologramService;
 import com.aether.chests.service.ParticleService;
@@ -63,7 +64,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Main entry point for AetherChests targeting Paper & Folia 1.21.4+.
+ * Main entry point for AetherChests targeting Paper & Folia 26.3+.
  */
 public final class AetherChestsPlugin extends JavaPlugin implements AetherChestsAPI.Provider {
 
@@ -96,13 +97,16 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     private MessageBundle messageService;
     private PluginConfig pluginConfig;
     private DatabaseService databaseService;
-    private NmsPlatformBridge nmsBridge;
+    private NativeChestPlatform nmsBridge;
     private ParticleService particleService;
     private SuctionService suctionService;
     private SellNotifierService sellNotifierService;
     private AutoSellService autoSellService;
+    private CustomContentReloadBridge.Handle customContent;
     private ChestManager chestManager;
     private ProtectionService protectionService;
+    private com.aether.protection.RegionQuotaService regionQuotaService;
+    private @Nullable com.aether.hook.permission.UnifiedPermissionService unifiedPermissions;
     private HologramService hologramService;
     private ModularPlaceholderBridge placeholderBridge;
     private volatile @Nullable AutoCloseable placeholderHandle;
@@ -134,7 +138,12 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public void onEnable() {
+        if (!AetherServiceHub.validateEnvironment(this)) {
+            return;
+        }
+        com.aether.packet.PacketSpatialBootstrap.install(this);
         this.scheduler = new AetherScheduler(this);
+        com.aether.text.AetherText.setPlugin(this);
         ConfigManager configManager = PluginConfig.createConfigManager();
         this.messageService = MessageBundle.loadDefault(
                 configManager,
@@ -148,15 +157,22 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         this.pluginConfig = new PluginConfig(configManager, this, messageService);
         this.messageService.setDefaultLocale(Locale.forLanguageTag(AetherDataLayout.normalizeLocale(pluginConfig.main().locale()).replace('_', '-')));
         this.databaseService = new DatabaseService(this, pluginConfig);
-        this.nmsBridge = NmsPlatformLoader.load(this);
-        this.particleService = new ParticleService();
+        this.nmsBridge = new NativeChestPlatform(this);
         this.suctionService = new SuctionService(this);
         this.sellNotifierService = new SellNotifierService(this);
         this.autoSellService = new AutoSellService(this);
         this.chestManager = new ChestManager(this, databaseService);
-        this.protectionService = new ProtectionService(this, getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION);
+        this.protectionService = ProtectionService.sharedOrLocal(this, getSLF4JLogger(), BYPASS_PROTECTION_PERMISSION);
+        this.regionQuotaService = new com.aether.protection.RegionQuotaService();
         this.hologramService = new HologramService(this);
+        this.particleService = new ParticleService(this.hologramService);
         this.placeholderBridge = createPlaceholderBridge();
+        this.unifiedPermissions = new com.aether.hook.permission.UnifiedPermissionService(this);
+        this.unifiedPermissions.onPermissionRecalculate(pid -> {
+            chestManager.invalidatePlayerLimitCache(pid);
+            autoSellService.invalidatePlayer(pid);
+            invalidatePlayerPlaceholders(pid);
+        });
 
         try {
             databaseService.initialize();
@@ -190,10 +206,12 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         reconcileHooks();
 
         AetherChestsAPI.registerProvider(this);
-        ItemMatcher.setCustomItemPredicate(CustomItemRegistry::matches);
 
         PluginManager pm = Bukkit.getPluginManager();
         pm.registerEvents(new BlockListener(this), this);
+        if (Bukkit.getPluginManager().getPlugin("AetherSky") != null) {
+            pm.registerEvents(new com.aether.chests.listener.BankSpaceListener(autoSellService), this);
+        }
         pm.registerEvents(new ChunkListener(chestManager), this);
         pm.registerEvents(new InventoryListener(this), this);
         pm.registerEvents(new LinkedChestListener(this), this);
@@ -231,8 +249,12 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             }
         });
         initialized = true;
+        customContent = CustomContentReloadBridge.attach(this, provider -> {
+            autoSellService.invalidateLimitCache();
+            hologramService.reload();
+        });
         boolean roseStackerHooked = stackerProvider == ROSE_STACKER_PROVIDER;
-        getLogger().info("AetherChests enabled successfully (Paper/Folia 1.21.4+"
+        getLogger().info("AetherChests enabled successfully (Paper/Folia 26.3+"
                 + (carrierBridge.isAvailable() ? ", CraftEngine hooked" : "")
                 + (roseStackerHooked ? ", RoseStacker hooked" : "")
                 + (hologramService.isBridgeAvailable() ? ", PacketEvents hooked" : "") + ").");
@@ -271,7 +293,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (messageService != null) {
             messageService.setExternalPlaceholderBackend(extBackend);
         }
-        GuiItems.setExternalPlaceholderBackend(extBackend);
+        GuiItems.setExternalPlaceholderBackend(this, extBackend);
         if (!hooks.parseExternalPlaceholders()) {
             ModularPlaceholderBridge.detachExternalEngine(this);
         }
@@ -289,11 +311,23 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         CustomItemRegistry.invalidateCache();
         CustomBlockRegistry.invalidateCache();
         RoseStackerBridge.invalidateCache();
+        if (regionQuotaService != null) {
+            regionQuotaService.invalidateProviders();
+        }
         if (chestManager != null) {
             chestManager.invalidateLimitCache();
         }
         if (autoSellService != null) {
             autoSellService.invalidateLimitCache();
+        }
+        if (placeholderBridge != null) {
+            placeholderBridge.invalidateGlobal(null);
+        }
+    }
+
+    public void invalidatePlayerPlaceholders(@Nullable UUID playerId) {
+        if (placeholderBridge != null && playerId != null) {
+            placeholderBridge.invalidatePlayer(playerId, null);
         }
     }
 
@@ -301,7 +335,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         ModularPlaceholderBridge bridge = new ModularPlaceholderBridge(
                 "aetherchests", "AetherChests", getPluginMeta().getVersion());
         bridge.setRootResolver(this::resolvePlaceholder);
-        bridge.setOutboundCacheTtlMs(500L);
+        bridge.setOutboundCacheTtlMs(3_000L);
         bridge.registerPlaceholderDocs(java.util.List.of(
                 "%aetherchests_active_chests%",
                 "%aetherchests_total_count%",
@@ -309,6 +343,9 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
                 "%aetherchests_limit%",
                 "%aetherchests_limit_formatted%",
                 "%aetherchests_remaining_limit%",
+                "%aetherchests_island_count%",
+                "%aetherchests_island_limit%",
+                "%aetherchests_paused_count%",
                 "%aetherchests_recent_sales%",
                 "%aetherchests_recent_items%"
         ));
@@ -322,6 +359,9 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if ("active_chests".equals(key)) {
             return String.valueOf(chestManager.getActiveChestCount());
         }
+        if ("paused_count".equals(key) && player == null) {
+            return String.valueOf(autoSellService != null ? autoSellService.pausedCount() : 0);
+        }
         if (player == null) {
             return "";
         }
@@ -332,6 +372,20 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         }
         return switch (key) {
             case "total_count" -> String.valueOf(chestManager.countPlayerTotalChests(uuid));
+            case "island_count" -> {
+                Player online = player.getPlayer();
+                if (online == null) yield "0";
+                var region = chestManager.resolveRegion(online.getLocation());
+                yield region == null ? "0" : String.valueOf(chestManager.countChestsInRegion(region));
+            }
+            case "island_limit" -> {
+                Player online = player.getPlayer();
+                if (online == null) yield "0";
+                var region = chestManager.resolveRegion(online.getLocation());
+                int cap = chestManager.resolveEffectiveRegionLimit(region, true);
+                yield cap <= 0 ? "∞" : String.valueOf(cap);
+            }
+            case "paused_count" -> String.valueOf(autoSellService != null ? autoSellService.pausedCountForOwner(uuid) : 0);
             case "limit" -> {
                 Player online = player.getPlayer();
                 int limit = online != null ? chestManager.resolveEffectivePlayerLimit(online) : pluginConfig.limits().maxPerPlayer();
@@ -392,16 +446,26 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     @Override
     public void onDisable() {
+        if (customContent != null) {
+            customContent.close();
+            customContent = null;
+        }
         if (!initialized) {
             return;
         }
+        if (unifiedPermissions != null) {
+            try {
+                unifiedPermissions.close();
+            } catch (Exception ignored) {
+            }
+            unifiedPermissions = null;
+        }
         closePlaceholderHandle();
-        GuiItems.setExternalPlaceholderBackend(null);
+        GuiItems.setExternalPlaceholderBackend(this, null);
         if (messageService != null) {
             messageService.setExternalPlaceholderBackend(null);
         }
         ModularPlaceholderBridge.detachExternalEngine(this);
-        ItemMatcher.setCustomItemPredicate(null);
         AetherChestsAPI.unregisterProvider();
         DeferredPluginHook.detachAll(this);
         sellNotifierService.stop();
@@ -411,6 +475,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         chestManager.shutdownFlushBlocking();
         scheduler.close();
         getLogger().info("AetherChests disabled cleanly.");
+        AetherServiceHub.closePluginScope(this);
     }
 
     public AetherScheduler getScheduler() {
@@ -444,7 +509,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         return true;
     }
 
-    public NmsPlatformBridge getNmsBridge() {
+    public NativeChestPlatform getNmsBridge() {
         return nmsBridge;
     }
 
@@ -470,6 +535,10 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
 
     public ProtectionService getProtectionService() {
         return protectionService;
+    }
+
+    public com.aether.protection.RegionQuotaService getRegionQuotaService() {
+        return regionQuotaService;
     }
 
     public HologramService getHologramService() {

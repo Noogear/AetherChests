@@ -1,5 +1,6 @@
 package com.aether.chests.service;
 
+import com.aether.runtime.PaperMaterials;
 import com.aether.chests.AetherChestsPlugin;
 import com.aether.common.format.NumberFormatUtil;
 import com.aether.runtime.notify.BatchedPlayerNotifier;
@@ -98,7 +99,7 @@ public final class SellNotifierService {
                         break;
                     }
                     emitted++;
-                    Material mat = Material.matchMaterial(itemEntry.getKey());
+                    Material mat = PaperMaterials.find(itemEntry.getKey());
                     String transKey = mat != null ? mat.translationKey() : itemEntry.getKey();
                     double itemMoney = itemRevenues.getOrDefault(itemEntry.getKey(), 0.0);
                     plugin.getMessageService().send(

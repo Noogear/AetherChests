@@ -23,4 +23,7 @@ public interface StorageChest extends AetherChest {
     void setMaxAmount(BigInteger maxAmount);
 
     void refreshDisplay();
+
+    /// Atomically consumes a previously quoted quantity of the same item.
+    boolean consumeForSale(ItemStack expected, int amount);
 }

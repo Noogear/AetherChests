@@ -45,6 +45,16 @@ public abstract class AbstractAetherChest implements AetherChest {
 
     public static final UUID UNKNOWN_PLACER = new UUID(0L, 0L);
 
+    public enum MachineStatus {
+        ACTIVE,
+        PAUSED_BANK_FULL,
+        PAUSED_NO_ACCESS,
+        PAUSED_REVIEW_LOCKED,
+        TENANT_SHARING
+    }
+
+    private static final long OWNER_ALERT_COOLDOWN_MS = 300_000L;
+
     private static final long TICK_PHASE_MODULUS = 240L;
     private static final long MAX_SUCTION_BACKOFF_CAP_TICKS = 40L;
     private static final int BACKOFF_TIER_1_MISSES = 6;
@@ -163,8 +173,99 @@ public abstract class AbstractAetherChest implements AetherChest {
         return existing;
     }
 
+    private volatile long nextAutoSellAttempt;
+    private int rejectedSales;
+    private volatile @Nullable String autoSellStatus;
+    private volatile MachineStatus machineStatus = MachineStatus.ACTIVE;
+    private volatile long lastOwnerAlertMs = 0L;
+    private final java.util.concurrent.atomic.AtomicLong contentRevision = new java.util.concurrent.atomic.AtomicLong(1L);
+    private volatile long lastUnsellableRevision = -1L;
+    private volatile long lastUnsellablePriceEpoch = -1L;
+
+    public @Nullable String autoSellStatus() { return autoSellStatus; }
+
+    public MachineStatus machineStatus() { return machineStatus; }
+
+    public long contentRevision() { return contentRevision.get(); }
+
+    public void bumpContentRevision() {
+        contentRevision.incrementAndGet();
+    }
+
+    public boolean isUnchangedUnsellable(long priceEpoch) {
+        return lastUnsellableRevision >= 0L
+                && lastUnsellableRevision == contentRevision.get()
+                && lastUnsellablePriceEpoch == priceEpoch;
+    }
+
+    public void markUnsellableSnapshot(long snapshotRevision, long priceEpoch) {
+        this.lastUnsellableRevision = snapshotRevision;
+        this.lastUnsellablePriceEpoch = priceEpoch;
+    }
+
+    public void clearUnsellableSnapshot() {
+        this.lastUnsellableRevision = -1L;
+        this.lastUnsellablePriceEpoch = -1L;
+    }
+
+    public boolean isPausedForSales() {
+        return machineStatus == MachineStatus.PAUSED_BANK_FULL
+                || machineStatus == MachineStatus.PAUSED_NO_ACCESS
+                || machineStatus == MachineStatus.PAUSED_REVIEW_LOCKED;
+    }
+
+    public boolean shouldAlertOwner(long nowMs) {
+        if (lastOwnerAlertMs > 0L && (nowMs - lastOwnerAlertMs) < OWNER_ALERT_COOLDOWN_MS) {
+            return false;
+        }
+        lastOwnerAlertMs = nowMs;
+        return true;
+    }
+
+    public long nextBackoffSeconds() {
+        return switch (Math.min(2, Math.max(0, rejectedSales - 1))) {
+            case 0 -> 2L;
+            case 1 -> 10L;
+            default -> 60L;
+        };
+    }
+
+    public boolean updateAutoSellStatus(@Nullable String reason) {
+        boolean changed = !java.util.Objects.equals(autoSellStatus, reason);
+        autoSellStatus = reason;
+        if (reason == null) {
+            machineStatus = MachineStatus.ACTIVE;
+            nextAutoSellAttempt = 0;
+            rejectedSales = 0;
+        } else if ("sell.status-tenant-sharing".equals(reason)) {
+            machineStatus = MachineStatus.TENANT_SHARING;
+            nextAutoSellAttempt = 0;
+            rejectedSales = 0;
+        } else {
+            machineStatus = switch (reason) {
+                case "sell.status-bank-full" -> MachineStatus.PAUSED_BANK_FULL;
+                case "sell.status-no-access" -> MachineStatus.PAUSED_NO_ACCESS;
+                case "sell.status-review-locked" -> MachineStatus.PAUSED_REVIEW_LOCKED;
+                default -> MachineStatus.ACTIVE;
+            };
+            long seconds = switch (Math.min(2, rejectedSales++)) {
+                case 0 -> 2;
+                case 1 -> 10;
+                default -> 60;
+            };
+            nextAutoSellAttempt = System.currentTimeMillis() + seconds * 1_000;
+        }
+        return changed;
+    }
+
+    public void wakeAutoSell() {
+        nextAutoSellAttempt = 0;
+        rejectedSales = 0;
+        clearUnsellableSnapshot();
+    }
+
     public boolean tryBeginAutoSell() {
-        return autoSellInProgress.compareAndSet(false, true);
+        return System.currentTimeMillis() >= nextAutoSellAttempt && autoSellInProgress.compareAndSet(false, true);
     }
 
     public void endAutoSell() {
@@ -341,6 +442,7 @@ public abstract class AbstractAetherChest implements AetherChest {
         this.suctionBounds = computeSuctionBounds(position, newProfile);
         invalidateSuctionAabbCache();
         invalidateCapacityCache();
+        bumpContentRevision();
         onProfileUpdated(newProfile);
         if (plugin != null) {
             plugin.getChestManager().syncChestTicker(this);
@@ -349,6 +451,7 @@ public abstract class AbstractAetherChest implements AetherChest {
     }
 
     public void invalidateCapacityCache() {
+        bumpContentRevision();
     }
 
     protected void onProfileUpdated(ChestProfile newProfile) {
@@ -361,6 +464,7 @@ public abstract class AbstractAetherChest implements AetherChest {
 
     @Override
     public void markDirty() {
+        bumpContentRevision();
         if (!dirty.get()) {
             dirty.set(true);
         }
@@ -636,21 +740,21 @@ public abstract class AbstractAetherChest implements AetherChest {
 
     public abstract boolean isNativeEmpty();
 
-    public abstract Object getNativeAllItemsView();
+    public abstract net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> getNativeAllItemsView();
 
-    public abstract Object getNativeItem(int slot);
+    public abstract net.minecraft.world.item.ItemStack getNativeItem(int slot);
 
-    public abstract void setNativeItem(int slot, Object nativeStack);
+    public abstract void setNativeItem(int slot, net.minecraft.world.item.ItemStack nativeStack);
 
-    public abstract Object removeNativeItem(int slot, int amount);
+    public abstract net.minecraft.world.item.ItemStack removeNativeItem(int slot, int amount);
 
-    public abstract Object removeNativeItemNoUpdate(int slot);
+    public abstract net.minecraft.world.item.ItemStack removeNativeItemNoUpdate(int slot);
 
     public abstract int[] getSlotsForFace(@Nullable BlockFace side);
 
-    public abstract boolean canPlaceNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
+    public abstract boolean canPlaceNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack nativeStack, @Nullable BlockFace dir);
 
-    public abstract boolean canTakeNativeItemThroughFace(int slot, Object nativeStack, @Nullable BlockFace dir);
+    public abstract boolean canTakeNativeItemThroughFace(int slot, net.minecraft.world.item.ItemStack nativeStack, @Nullable BlockFace dir);
 
     protected final void handleOutsideClickPaging(InventoryClickEvent event, int totalPages) {
         if (event.getSlotType() != org.bukkit.event.inventory.InventoryType.SlotType.OUTSIDE || totalPages <= 1) {

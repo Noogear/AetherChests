@@ -1,6 +1,6 @@
 package com.aether.chests.api.model;
 
-import org.jetbrains.annotations.Nullable;
+import com.aether.item.GuiItemSpec;
 
 import java.util.List;
 import java.util.Map;
@@ -11,7 +11,7 @@ import java.util.Map;
  * Supports both vanilla {@code Material} names and custom item specs ({@code ce:} / {@code ia:} / {@code nexo:} / {@code oraxen:}).
  */
 public record StorageUnitGuiSpec(
-        EmptyDisplaySpec emptyDisplayItem,
+        GuiItemSpec emptyDisplayItem,
         FilledDisplaySpec filledDisplayItem,
         Map<Integer, QuickButtonSpec> quickButtons
 ) {
@@ -23,7 +23,7 @@ public record StorageUnitGuiSpec(
         STATS
     }
 
-    public static final EmptyDisplaySpec DEFAULT_EMPTY = new EmptyDisplaySpec(
+    public static final GuiItemSpec DEFAULT_EMPTY = GuiItemSpec.of(
             "BLACK_STAINED_GLASS_PANE",
             "<gray>空存储单元",
             List.of(
@@ -32,14 +32,7 @@ public record StorageUnitGuiSpec(
                     "<gray>已存数量: <white>0 <gray>/ <aqua>{max_amount}</aqua>",
                     "<dark_gray>────────────────────",
                     "<green>点击中间格或 Shift+点击背包物品存入"
-            ),
-            false,
-            false,
-            null,
-            null,
-            null,
-            null,
-            List.of()
+            )
     );
 
     public static final FilledDisplaySpec DEFAULT_FILLED = new FilledDisplaySpec(
@@ -66,26 +59,6 @@ public record StorageUnitGuiSpec(
         quickButtons = quickButtons != null ? Map.copyOf(quickButtons) : Map.of();
     }
 
-    public record EmptyDisplaySpec(
-            String material,
-            String name,
-            List<String> lore,
-            boolean glow,
-            boolean hideTooltip,
-            @Nullable String itemModel,
-            @Nullable Integer customModelData,
-            @Nullable String head,
-            @Nullable String color,
-            List<String> itemFlags
-    ) {
-        public EmptyDisplaySpec {
-            material = (material == null || material.isBlank()) ? "BLACK_STAINED_GLASS_PANE" : material.trim();
-            if (name == null) name = DEFAULT_EMPTY.name();
-            lore = lore != null ? List.copyOf(lore) : List.of();
-            itemFlags = itemFlags != null ? List.copyOf(itemFlags) : List.of();
-        }
-    }
-
     public record FilledDisplaySpec(
             String name,
             List<String> lore
@@ -96,26 +69,6 @@ public record StorageUnitGuiSpec(
         }
     }
 
-    public record QuickButtonSpec(
-            int slot,
-            ButtonAction action,
-            String material,
-            String name,
-            List<String> lore,
-            boolean glow,
-            boolean hideTooltip,
-            @Nullable String itemModel,
-            @Nullable Integer customModelData,
-            @Nullable String head,
-            @Nullable String color,
-            List<String> itemFlags
-    ) {
-        public QuickButtonSpec {
-            if (action == null) action = ButtonAction.NONE;
-            material = (material == null || material.isBlank()) ? "CHEST" : material.trim();
-            if (name == null) name = "";
-            lore = lore != null ? List.copyOf(lore) : List.of();
-            itemFlags = itemFlags != null ? List.copyOf(itemFlags) : List.of();
-        }
+    public record QuickButtonSpec(int slot, ButtonAction action, GuiItemSpec item) {
     }
 }

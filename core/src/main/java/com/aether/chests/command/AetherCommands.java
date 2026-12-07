@@ -12,7 +12,6 @@ import com.aether.command.annotation.Command;
 import com.aether.command.annotation.Perm;
 import com.aether.command.annotation.Sub;
 import com.aether.command.argument.ArgumentTypeAdapter;
-import com.aether.command.argument.Suggest;
 import com.aether.command.bridge.AetherCommandBridge;
 import com.aether.config.diagnostic.ConfigDiagnostics;
 import com.aether.config.paper.PaperDiagnostics;
@@ -21,6 +20,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Collection;
@@ -51,9 +51,7 @@ public final class AetherCommands {
                 ChestProfile.class,
                 ArgumentTypeAdapter.wordBuilder(ChestProfile.class)
                         .parse(id -> plugin.getPluginConfig().profile(id))
-                        .suggestItems(ctx -> plugin.getPluginConfig().allProfiles().stream()
-                                .map(p -> Suggest.item(p.id(), p.displayName()))
-                                .toList())
+                        .suggestItems(ctx -> plugin.getPluginConfig().profileSuggestions())
                         .onInvalidKey("common.invalid-chest", "chest")
                         .build()
         );
@@ -210,6 +208,63 @@ public final class AetherCommands {
                 "profiles", plugin.getPluginConfig().allProfiles().size(),
                 "database", plugin.getPluginConfig().main().database().type(),
                 "nms", nms);
+    }
+
+    @Sub(value = "orphans list", category = "admin", desc = "command.desc.orphans-list")
+    @Perm("aetherchests.admin")
+    public void orphanList(CommandSender sender) {
+        var quarantined = plugin.getChestManager().quarantined();
+        sender.sendMessage("Quarantined chests: " + quarantined.size());
+        quarantined.keySet().stream().map(com.aether.runtime.spatial.BlockPos::serialize).sorted()
+                .limit(100).forEach(sender::sendMessage);
+    }
+
+    @Sub(value = "orphans tp <id...>", category = "admin", desc = "command.desc.orphans-tp")
+    @Perm("aetherchests.admin")
+    public void orphanTeleport(Player player, String id) {
+        var position = orphanPosition(id);
+        var location = position != null ? position.toCenterLocation() : null;
+        if (location != null) player.teleportAsync(location);
+        else player.sendMessage("Quarantined chest or world not found.");
+    }
+
+    @Sub(value = "orphans restore <id...>", category = "admin", desc = "command.desc.orphans-restore")
+    @Perm("aetherchests.admin")
+    public void orphanRestore(CommandSender sender, String id) {
+        var position = orphanPosition(id);
+        if (position == null) {
+            sender.sendMessage("Quarantined chest not found.");
+            return;
+        }
+        plugin.getChestManager().restoreQuarantined(position, restored -> plugin.getScheduler().runGlobal(() ->
+                sender.sendMessage(restored ? "Chest restored." : "Restore needs the chest block in a loaded chunk.")));
+    }
+
+    @Sub(value = "orphans purge [selection...]", category = "admin", desc = "command.desc.orphans-purge")
+    @Perm("aetherchests.admin")
+    public void orphanPurge(CommandSender sender, @Nullable String selection) {
+        long cutoff = System.currentTimeMillis() - java.time.Duration.ofDays(7).toMillis();
+        if ("all".equals(selection)) {
+            cutoff = Long.MAX_VALUE;
+        } else if (selection != null) {
+            var matcher = java.util.regex.Pattern.compile("--older-than ([0-9]{1,4})d").matcher(selection);
+            if (!matcher.matches()) {
+                sender.sendMessage("Use /ac orphans purge all or /ac orphans purge --older-than 7d.");
+                return;
+            }
+            cutoff = System.currentTimeMillis() - java.time.Duration.ofDays(Long.parseLong(matcher.group(1))).toMillis();
+        }
+        plugin.getChestManager().purgeQuarantined(cutoff).whenComplete((count, error) -> plugin.getScheduler().runGlobal(() ->
+                sender.sendMessage(error == null ? "Purged " + count + " quarantined chests." : "Purge failed. Check the server log.")));
+    }
+
+    private com.aether.runtime.spatial.BlockPos orphanPosition(String id) {
+        try {
+            var position = com.aether.runtime.spatial.BlockPos.deserialize(id);
+            return plugin.getChestManager().quarantined().containsKey(position) ? position : null;
+        } catch (RuntimeException invalid) {
+            return null;
+        }
     }
 
     @Sub(value = "notify", category = "general", desc = "command.desc.notify")

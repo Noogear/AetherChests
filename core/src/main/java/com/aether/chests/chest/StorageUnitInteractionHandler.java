@@ -8,7 +8,7 @@ import com.aether.chests.api.model.StorageUnitGuiSpec;
 import com.aether.chests.config.MainConfig;
 import com.aether.chests.platform.BlockEntityHandle;
 import com.aether.chests.platform.NativeItemTemplate;
-import com.aether.chests.platform.NmsPlatformBridge;
+import com.aether.chests.nms.impl.NativeChestPlatform;
 import com.aether.chests.platform.PageContainer;
 import com.aether.chests.storage.ChestSnapshot;
 import com.aether.chests.storage.LinkState;

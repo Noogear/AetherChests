@@ -20,7 +20,7 @@ import java.util.Map;
 
 /**
  * Pure Paper spatial auto-suction orchestrator delegating zero-copy native entity scans and
- * chunk batch indexing to {@link com.aether.chests.platform.NmsPlatformBridge}, while handling
+ * chunk batch indexing to {@link com.aether.chests.nms.impl.NativeChestPlatform}, while handling
  * third-party stacker fallbacks cleanly.
  */
 public final class SuctionService {

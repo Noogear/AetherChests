@@ -3,6 +3,7 @@ package com.aether.chests.config;
 import com.aether.database.DatabaseConfig;
 
 import org.junit.jupiter.api.Test;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -233,7 +234,7 @@ class MainConfigTest {
         assertEquals(1, unit.visuals().gui().quickButtons().size());
         assertEquals(com.aether.chests.api.model.StorageUnitGuiSpec.ButtonAction.DEPOSIT_ALL,
                 unit.visuals().gui().quickButtons().get(0).action());
-        assertEquals("HOPPER", unit.visuals().gui().quickButtons().get(0).material());
+        assertEquals("HOPPER", unit.visuals().gui().quickButtons().get(0).item().material());
 
         var chestDiag = new com.aether.config.diagnostic.ConfigDiagnostics();
         String chestYaml = """
@@ -287,7 +288,7 @@ class MainConfigTest {
                   allow-rebind: false
                   bound-item:
                     material: ENDER_CHEST
-                    custom-model-data: 42
+                    custom-model-data: {floats: [42.0]}
                 number-format:
                   locale: "zh_CN"
                   compact: true
@@ -312,7 +313,7 @@ class MainConfigTest {
         assertEquals(MainConfig.BindTrigger.SNEAK_RIGHT_CLICK, parsed.linkedChest().unbindTrigger());
         assertFalse(parsed.linkedChest().allowRebind());
         assertEquals("ENDER_CHEST", parsed.linkedChest().boundItem().material());
-        assertEquals(42, parsed.linkedChest().boundItem().customModelData());
+        assertEquals(List.of(42.0f), parsed.linkedChest().boundItem().customModelData().floats());
         assertEquals(10_000L, parsed.numberFormat().compactStep());
         assertEquals("¥", parsed.numberFormat().currencySymbol());
         assertFalse(parsed.sounds().chestOpen().isSilent());
