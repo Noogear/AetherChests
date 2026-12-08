@@ -142,3 +142,13 @@ command:
     admin: "Administration"
     inspect: "Inspection"
     general: "General"
+
+orphans:
+  list-header: "<gray>Quarantined chests: <yellow><count></yellow>"
+  tp-not-found: "<red>Quarantined chest or world not found."
+  not-found: "<red>Quarantined chest not found."
+  restored: "<green>Chest restored."
+  restore-unloaded: "<yellow>Restore requires the chest block to be in a loaded chunk."
+  purge-usage: "<yellow>Usage: /ac orphans purge all or /ac orphans purge --older-than 7d"
+  purged: "<green>Purged <yellow><count></yellow> quarantined chests."
+  purge-failed: "<red>Purge failed. Check the server log."

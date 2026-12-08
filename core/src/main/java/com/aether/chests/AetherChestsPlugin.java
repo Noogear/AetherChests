@@ -142,7 +142,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         if (!AetherServiceHub.validateEnvironment(this)) {
             return;
         }
-        com.aether.packet.PacketSpatialBootstrap.install(this);
+        com.aether.packet.AetherNettyIngress.installBootstrap(this);
         this.scheduler = new AetherScheduler(this);
         com.aether.text.AetherText.setPlugin(this);
         ConfigManager configManager = PluginConfig.createConfigManager();

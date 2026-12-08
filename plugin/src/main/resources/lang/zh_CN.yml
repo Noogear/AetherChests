@@ -142,3 +142,13 @@ command:
     admin: "管理"
     inspect: "查询"
     general: "通用"
+
+orphans:
+  list-header: "<gray>隔离箱子数量：<yellow><count></yellow>"
+  tp-not-found: "<red>未找到对应的隔离箱子或所在世界。"
+  not-found: "<red>未找到对应的隔离箱子。"
+  restored: "<green>箱子快照已恢复。"
+  restore-unloaded: "<yellow>恢复箱子需要目标区块已加载。"
+  purge-usage: "<yellow>用法：/ac orphans purge all 或 /ac orphans purge --older-than 7d"
+  purged: "<green>已清理 <yellow><count></yellow> 条隔离箱子记录。"
+  purge-failed: "<red>清理隔离箱子失败，请查看服务端日志。"

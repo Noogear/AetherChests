@@ -9,17 +9,13 @@ caffeine = "3.2.3"
 [libraries]
 aether-economy = { module = "com.aether:aether-economy", version.ref = "aetherLib" }
 aether-bom = { module = "com.aether:aether-bom", version.ref = "aetherLib" }
-aether-config-core = { module = "com.aether:aether-config-core", version.ref = "aetherLib" }
-aether-config-yaml = { module = "com.aether:aether-config-yaml", version.ref = "aetherLib" }
-aether-config-paper = { module = "com.aether:aether-config-paper", version.ref = "aetherLib" }
-aether-common = { module = "com.aether:aether-common", version.ref = "aetherLib" }
-aether-loop = { module = "com.aether:aether-loop", version.ref = "aetherLib" }
+aether-config = { module = "com.aether:aether-config", version.ref = "aetherLib" }
 aether-runtime = { module = "com.aether:aether-runtime", version.ref = "aetherLib" }
 aether-database = { module = "com.aether:aether-database", version.ref = "aetherLib" }
 aether-command = { module = "com.aether:aether-command", version.ref = "aetherLib" }
 aether-item = { module = "com.aether:aether-item", version.ref = "aetherLib" }
-aether-hologram = { module = "com.aether:aether-hologram", version.ref = "aetherLib" }
-aether-hook = { module = "com.aether:aether-hook", version.ref = "aetherLib" }
+aether-packet = { module = "com.aether:aether-packet", version.ref = "aetherLib" }
+aether-text = { module = "com.aether:aether-text", version.ref = "aetherLib" }
 aether-protection = { module = "com.aether:aether-protection", version.ref = "aetherLib" }
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
 packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version.ref = "packetevents" }
