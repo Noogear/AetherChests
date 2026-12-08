@@ -176,8 +176,103 @@ public final class StorageUnitChest extends AbstractAetherChest implements Stora
         return itemLock;
     }
 
+    @Override
     public boolean isVoidExcess() {
         return voidExcess;
+    }
+
+    @Override
+    public boolean canAcceptStrictly(ItemStack candidate, int count) {
+        if (ItemUtil.isEmpty(candidate) || count <= 0 || !passesDepositFilter(candidate)) {
+            return false;
+        }
+        StorageUnitState s = stateRef.get();
+        if (isInactive(s)) {
+            return false;
+        }
+        boolean hasBoundType = !s.storedItem().isEmpty() && (s.amount().signum() > 0 || itemLock);
+        if (hasBoundType && !s.storedItem().isSimilar(candidate)) {
+            return false;
+        }
+        if (s.maxAmount().signum() <= 0) {
+            return true;
+        }
+        return s.amount().add(BigInteger.valueOf(count)).compareTo(s.maxAmount()) <= 0;
+    }
+
+    @Override
+    public int depositStrictly(ItemStack candidate, int requestedAmount) {
+        if (ItemUtil.isEmpty(candidate) || requestedAmount <= 0 || !passesDepositFilter(candidate)) {
+            return 0;
+        }
+        NativeChestPlatform bridge = plugin.getNmsBridge();
+        ItemStack normalizedBukkit = null;
+        NativeItemTemplate normalizedTemplate = null;
+
+        for (;;) {
+            StorageUnitState prev = stateRef.get();
+            if (isInactive(prev)) {
+                return 0;
+            }
+            boolean hasBoundType = !prev.storedItem().isEmpty() && (prev.amount().signum() > 0 || itemLock);
+            if (hasBoundType && !prev.storedItem().isSimilar(candidate)) {
+                return 0;
+            }
+            int maxToDeposit = prev.computeAvailableCapacity(requestedAmount);
+            if (maxToDeposit <= 0) {
+                return 0;
+            }
+
+            ItemStack nextBukkit = prev.storedItem();
+            NativeItemTemplate nextTemplate = prev.storedNativeTemplate();
+            if (nextBukkit.isEmpty() || (prev.amount().signum() <= 0 && !itemLock)) {
+                if (normalizedBukkit == null) {
+                    normalizedBukkit = candidate.clone();
+                    normalizedBukkit.setAmount(1);
+                    normalizedTemplate = bridge.createItemTemplate(normalizedBukkit);
+                }
+                nextBukkit = normalizedBukkit;
+                nextTemplate = normalizedTemplate;
+            }
+
+            BigInteger nextAmount = prev.amount().add(BigInteger.valueOf(maxToDeposit));
+            StorageUnitState next = new StorageUnitState(
+                    nextBukkit,
+                    nextTemplate,
+                    nextAmount,
+                    prev.maxAmount(),
+                    false,
+                    prev.version() + 1L
+            );
+            if (stateRef.compareAndSet(prev, next)) {
+                markDirty();
+                markDisplayDirtyAndSchedule();
+                return maxToDeposit;
+            }
+        }
+    }
+
+    @Override
+    public int withdrawStrictly(ItemStack expected, int requestedAmount) {
+        if (ItemUtil.isEmpty(expected) || requestedAmount <= 0) {
+            return 0;
+        }
+        for (;;) {
+            StorageUnitState prev = stateRef.get();
+            if (isInactive(prev) || prev.isEmpty() || !prev.storedItem().isSimilar(expected)) {
+                return 0;
+            }
+            int taken = prev.amount().min(BigInteger.valueOf(requestedAmount)).intValueExact();
+            if (taken <= 0) {
+                return 0;
+            }
+            StorageUnitState next = buildStateWithAmount(prev, prev.amount().subtract(BigInteger.valueOf(taken)));
+            if (stateRef.compareAndSet(prev, next)) {
+                markDirty();
+                markDisplayDirtyAndSchedule();
+                return taken;
+            }
+        }
     }
 
     public void setItemLock(boolean lock) {

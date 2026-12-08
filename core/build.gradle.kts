@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.aether.common)
     implementation(libs.aether.loop)
     implementation(libs.aether.database)
+    annotationProcessor("com.aether:aether-database-apt:${libs.versions.aetherLib.get()}")
     implementation(libs.aether.command)
     implementation(libs.aether.item)
     implementation(libs.aether.hologram)

@@ -10,6 +10,8 @@ description: 适配 Paper & Folia 26.3+ 的无限存储单元、自动吸附、�
 dependencies:
   server:
     AetherLib: {load: BEFORE, required: true, join-classpath: true}
+    AetherEconomy: {load: BEFORE, required: false, join-classpath: false}
+    AetherShop: {load: BEFORE, required: false, join-classpath: false}
     AetherSky:
       load: BEFORE
       required: false

@@ -3,8 +3,6 @@ package com.aether.chests.api;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.hook.StackerProvider;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.api.sell.EconomyDepositProvider;
-import com.aether.chests.api.sell.PriceProvider;
 import org.bukkit.Location;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -55,22 +53,6 @@ public final class AetherChestsAPI {
         return requireProvider().getAllChestProfiles();
     }
 
-    public static void setPriceProvider(PriceProvider priceProvider) {
-        requireProvider().setPriceProvider(Objects.requireNonNull(priceProvider, "priceProvider"));
-    }
-
-    public static PriceProvider getPriceProvider() {
-        return requireProvider().getPriceProvider();
-    }
-
-    public static void setEconomyDepositProvider(EconomyDepositProvider depositProvider) {
-        requireProvider().setEconomyDepositProvider(Objects.requireNonNull(depositProvider, "depositProvider"));
-    }
-
-    public static EconomyDepositProvider getEconomyDepositProvider() {
-        return requireProvider().getEconomyDepositProvider();
-    }
-
     public static void setStackerProvider(StackerProvider stackerProvider) {
         requireProvider().setStackerProvider(Objects.requireNonNull(stackerProvider, "stackerProvider"));
     }
@@ -88,14 +70,6 @@ public final class AetherChestsAPI {
         @Nullable ChestProfile getChestProfile(ItemStack itemStack);
 
         Collection<ChestProfile> getAllChestProfiles();
-
-        void setPriceProvider(PriceProvider priceProvider);
-
-        PriceProvider getPriceProvider();
-
-        void setEconomyDepositProvider(EconomyDepositProvider depositProvider);
-
-        EconomyDepositProvider getEconomyDepositProvider();
 
         void setStackerProvider(StackerProvider stackerProvider);
 

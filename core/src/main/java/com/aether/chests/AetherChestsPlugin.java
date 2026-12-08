@@ -7,9 +7,8 @@ import com.aether.chests.api.AetherChestsAPI;
 import com.aether.chests.api.chest.AetherChest;
 import com.aether.chests.api.hook.StackerProvider;
 import com.aether.chests.api.model.ChestProfile;
-import com.aether.chests.api.sell.EconomyDepositProvider;
-import com.aether.chests.api.sell.PriceProvider;
 import com.aether.item.CustomBlockRegistry;
+import com.aether.item.CustomItemProvider;
 import com.aether.item.CustomItemRegistry;
 import com.aether.command.bridge.AetherCommandBridge;
 import com.aether.command.spi.CommandMessages;
@@ -45,6 +44,7 @@ import com.aether.chests.storage.DatabaseService;
 import com.aether.common.metrics.SlidingWindowCounter;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -52,6 +52,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
@@ -59,6 +60,7 @@ import org.jetbrains.annotations.Nullable;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -248,6 +250,7 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
             }
         });
         initialized = true;
+        registerCustomItemProvider();
         customContent = CustomContentReloadBridge.attach(this, provider -> {
             autoSellService.invalidateLimitCache();
             hologramService.reload();
@@ -376,8 +379,55 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
         return new long[]{totalScaled, totalItems};
     }
 
+    private void registerCustomItemProvider() {
+        CustomItemRegistry.register(new CustomItemProvider() {
+            @Override
+            public String namespace() {
+                return "aetherchests";
+            }
+
+            @Override
+            public Collection<String> aliases() {
+                return List.of("aetherchest");
+            }
+
+            @Override
+            public boolean isAvailable() {
+                return initialized && isEnabled();
+            }
+
+            @Override
+            public @Nullable ItemStack buildItem(String itemId) {
+                if (itemId == null || itemId.isBlank()) {
+                    return null;
+                }
+                ChestProfile profile = getChestProfile(itemId.trim());
+                if (profile == null) {
+                    return null;
+                }
+                ItemStack template = profile.carrier().itemTemplate();
+                if (template != null && !template.getType().isAir()) {
+                    return profile.createItemStack(1);
+                }
+                Material mat = profile.carrier().itemMaterial();
+                Material resolved = (mat != null && !mat.isAir()) ? mat : Material.CHEST;
+                return profile.tagItemStack(new ItemStack(resolved, 1), 1);
+            }
+
+            @Override
+            public @Nullable String identifyItem(ItemStack stack) {
+                if (stack == null || stack.getType().isAir()) {
+                    return null;
+                }
+                String id = stack.getPersistentDataContainer().get(ChestProfile.CHEST_PROFILE_KEY, PersistentDataType.STRING);
+                return (id != null && !id.isBlank()) ? id : null;
+            }
+        });
+    }
+
     @Override
     public void onDisable() {
+        CustomItemRegistry.unregister("aetherchests");
         if (customContent != null) {
             customContent.close();
             customContent = null;
@@ -489,26 +539,6 @@ public final class AetherChestsPlugin extends JavaPlugin implements AetherChests
     @Override
     public Collection<ChestProfile> getAllChestProfiles() {
         return pluginConfig.allProfiles();
-    }
-
-    @Override
-    public void setPriceProvider(PriceProvider priceProvider) {
-        autoSellService.setPriceProvider(Objects.requireNonNull(priceProvider, "priceProvider"));
-    }
-
-    @Override
-    public PriceProvider getPriceProvider() {
-        return autoSellService.getPriceProvider();
-    }
-
-    @Override
-    public void setEconomyDepositProvider(EconomyDepositProvider depositProvider) {
-        autoSellService.setDepositProvider(Objects.requireNonNull(depositProvider, "depositProvider"));
-    }
-
-    @Override
-    public EconomyDepositProvider getEconomyDepositProvider() {
-        return autoSellService.getDepositProvider();
     }
 
     @Override

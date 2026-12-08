@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
 import java.math.BigDecimal;
 
 /**
- * Fired when a sell-mode chest attempts to sell a single item stack via {@link PriceProvider}.
+ * Fired when a sell-mode chest attempts to sell a single item stack via {@code PricingEngineSPI}.
  */
 public class SellChestEvent extends Event implements Cancellable {
 

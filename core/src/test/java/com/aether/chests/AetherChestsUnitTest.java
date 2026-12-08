@@ -3,7 +3,6 @@ package com.aether.chests;
 import com.aether.chests.api.chest.ChestType;
 import com.aether.chests.api.model.ChestProfile;
 import com.aether.chests.api.model.ItemMatcher;
-import com.aether.chests.api.sell.PriceProvider;
 import com.aether.chests.chest.AbstractAetherChest;
 import com.aether.chests.chest.LinkedAetherChest;
 import com.aether.chests.chest.StorageUnitChest;
@@ -263,12 +262,6 @@ class AetherChestsUnitTest {
         assertEquals(placer, data.placer());
         assertEquals(new BigInteger("12345678901234567890"), data.storageAmount());
         assertEquals(BigInteger.valueOf(-1), data.storageMaxAmount());
-
-        PriceProvider provider = (owner, stack) -> java.util.Optional.of(java.math.BigDecimal.TEN);
-        PriceProvider.SaleQuote customQuote = new PriceProvider.SaleQuote(java.math.BigDecimal.valueOf(25), 5);
-        assertEquals(java.math.BigDecimal.valueOf(25), customQuote.totalPrice());
-        assertEquals(5, customQuote.consumedAmount());
-        assertTrue(provider.getSellPrice(null, null).isPresent());
     }
 
     @Test
