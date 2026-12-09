@@ -36,7 +36,8 @@ public final class DatabaseService {
 
     public void initialize() throws SQLException {
         database = AetherDatabase.builder(plugin.getDataFolder().toPath(),
-                config.database().withDefaultPrefix("aetherchests_")).poolName("AetherChestsPool").build();
+                config.database().withDefaultPrefix("aetherchests_").withSqliteForeignKeys(false))
+                .poolName("AetherChestsPool").build();
         try {
             database.initialize();
             SchemaMigrator.migrate(database, List.of(SchemaMigration.of(1, tx -> tx.ensureTables(INSTANCE))));
@@ -123,7 +124,7 @@ public final class DatabaseService {
     }
 
     private CompletableFuture<Boolean> setLifecycle(BlockPos position, String next, String reason) {
-        return database.writeAsync(session -> updateLifecycle(session, position, "QUARANTINED", next, 0, reason));
+        return database.writeGroupedAsync(session -> updateLifecycle(session, position, "QUARANTINED", next, 0, reason));
     }
 
     private static boolean updateLifecycle(com.aether.database.SqlWriteSession session, BlockPos position,
@@ -143,16 +144,21 @@ public final class DatabaseService {
 
     public CompletableFuture<Void> saveNewChest(ChestSnapshot snapshot) {
         var row = ChestRow.from(snapshot, System.currentTimeMillis(), "ACTIVE", 0, "");
-        return database.writeVoidAsync(session -> session.exec(placementSql).bindRecord("row", row, INSTANCE).execute());
+        return database.writeGroupedVoidAsync(session -> session.exec(placementSql).bindRecord("row", row, INSTANCE).execute());
     }
 
     public CompletableFuture<Void> saveBatchAsync(List<ChestSnapshot> snapshots) {
         long now = System.currentTimeMillis();
-        return chests.upsertBatchAsync(snapshots.stream().map(s -> ChestRow.from(s, now, "ACTIVE", 0, "")).toList());
+        return chests.upsertBatchAsyncOwned(snapshots.stream().map(s -> ChestRow.from(s, now, "ACTIVE", 0, "")).toList());
     }
 
     public CompletableFuture<Void> deleteAsync(BlockPos position) {
-        return deletePositions(List.of(position));
+        return chests.deleteByIdGroupedAsync(position)
+                .<Void>thenApply(_ -> null)
+                .exceptionally(ex -> {
+                    plugin.getLogger().log(Level.SEVERE, "Failed to delete chest row " + position, ex);
+                    return null;
+                });
     }
 
     public CompletableFuture<Void> deleteBatchAsync(List<String> serializedLocations) {
@@ -163,10 +169,7 @@ public final class DatabaseService {
         if (positions.isEmpty()) {
             return CompletableFuture.completedFuture(null);
         }
-        return database.<Void>transactionAsync(tx -> {
-            tx.repo(INSTANCE).deleteBatchByIds(positions);
-            return null;
-        }).exceptionally(ex -> {
+        return chests.deleteBatchByIdsAsyncOwned(positions).exceptionally(ex -> {
             plugin.getLogger().log(Level.SEVERE, "Failed to delete chest rows", ex);
             return null;
         });
